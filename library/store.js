@@ -5,6 +5,7 @@
 //   library/{bookId}/images/{name}   → { data: "data:image/jpeg;base64,..." }
 //   users/{uid}/reading/state        → { v, goal, goalAt, days:{date:secs}, books:{id:{...}}, prefs }
 //   library/_speaking/parts/{p1,p2,p3} → speaking questions (no header doc, so it never shows up as a book)
+//   library/_writing/parts/all        → { version, themes, days:[{n,ph,ty,th,p}] } essay topics for the year
 // Firestore keeps a copy on the device (persistent cache), so books and progress work offline.
 import { firebaseConfig } from '../config.js';
 
@@ -85,6 +86,15 @@ export async function createStore() {
       const bt = fb.writeBatch(db);
       ['p1', 'p2', 'p3'].forEach(k => bt.set(fb.doc(db, 'library', '_speaking', 'parts', k), Object.assign({ version: data.version || '' }, data[k])));
       await Promise.race([bt.commit(), timeout(90000)]);
+    },
+
+    async loadWriting() {
+      const s = await readDocs(fb.collection(db, 'library', '_writing', 'parts'), false);
+      const out = {}; s.docs.forEach(d => { out[d.id] = d.data(); });
+      return out;
+    },
+    async importWriting(data) {
+      await Promise.race([fb.setDoc(fb.doc(db, 'library', '_writing', 'parts', 'all'), { version: data.version || '', themes: data.themes || {}, days: data.days }), timeout(90000)]);
     },
 
     watchState(cb) {

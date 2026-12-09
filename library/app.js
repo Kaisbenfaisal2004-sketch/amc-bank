@@ -2,6 +2,7 @@
 // on-device cache) and synced to the owner's Firebase account whenever the internet is available.
 import { createStore } from './store.js';
 import { initSpeak, setSpeakData } from './speak.js';
+import { initWrite, setWriteData } from './write.js';
 
 const IDLE_MS = 4 * 60 * 1000, IDLE_REFUND = 150;
 const $ = id => document.getElementById(id);
@@ -74,7 +75,7 @@ async function start() {
     $('signin').hidden = true; $('accIn').hidden = false; $('accWho').textContent = u.email || '';
     watchState();
     await refreshLibrary();
-    loadSpeaking();
+    loadSpeaking(); loadWriting();
   });
 }
 let stateErr = false;
@@ -89,8 +90,11 @@ function watchState() {
 async function loadSpeaking() {
   try { setSpeakData(await store.loadSpeaking()); } catch (e) { setSpeakData(null, 'error'); }
 }
+async function loadWriting() {
+  try { setWriteData(await store.loadWriting()); } catch (e) { setWriteData(null, 'error'); }
+}
 function showSignedOut(msg) {
-  user = null; LIB = null; setSpeakData(null, 'out');
+  user = null; LIB = null; setSpeakData(null, 'out'); setWriteData(null, 'out');
   $('signin').hidden = false; $('accIn').hidden = true; setSync('local');
   $('contWrap').hidden = true;
   $('shelf').innerHTML = '<div class="empty">' + esc(msg || 'سجّل الدخول لتظهر رواياتك.') + '</div>';
@@ -237,7 +241,7 @@ $('impFile').addEventListener('change', async e => {
 });
 // a book file's text pasted anywhere in the app (e.g. copied on a computer) imports it too
 document.addEventListener('paste', e => {
-  if (!user || readerBook) return;
+  if (!user || readerBook || !document.getElementById('write').hidden) return;
   const t = e.clipboardData && e.clipboardData.getData('text');
   if (!t || t.charAt(0) !== '{' || t.indexOf('"kais-library-') < 0) return;
   e.preventDefault(); importText(t);
@@ -248,6 +252,12 @@ async function importText(text) {
   if (!navigator.onLine) { say('الإضافة تحتاج إنترنت. جرّب حين يعود الاتصال.'); return; }
   let data;
   try { data = JSON.parse(text); } catch (x) { say('هذا الملف ليس ملف رواية صالحًا.'); return; }
+  if (data && data.type === 'kais-library-writing') {
+    if (!Array.isArray(data.days) || !data.days.length) { say('ملف مواضيع الكتابة ناقص.'); return; }
+    try { say('جارٍ رفع مواضيع الكتابة…'); await store.importWriting(data); await loadWriting(); say('أُضيفت مواضيع الكتابة إلى حسابك.'); }
+    catch (x) { say('تعذّر رفع مواضيع الكتابة (' + ((x && x.code) || 'خطأ') + '). أعد المحاولة والاتصال جيد.'); }
+    return;
+  }
   if (data && data.type === 'kais-library-speaking') {
     if (!data.p1 || !data.p2 || !data.p3) { say('ملف أسئلة المحادثة ناقص.'); return; }
     try { say('جارٍ رفع أسئلة المحادثة…'); await store.importSpeaking(data); await loadSpeaking(); say('أُضيفت أسئلة المحادثة إلى حسابك.'); }
@@ -475,4 +485,5 @@ if ('serviceWorker' in navigator) {
 }
 
 initSpeak({ toast, chime });
+initWrite({ toast, chime });
 start();

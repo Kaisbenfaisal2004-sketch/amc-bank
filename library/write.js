@@ -1,0 +1,181 @@
+// Writing practice: one IELTS Task 2 style essay topic per day for a year, a 20-minute timer, a text box,
+// and buttons that copy the essay for correction elsewhere.
+// The topics live in the owner's Firebase account (library/_writing), like the books — never in these public files.
+// Drafts and progress are kept on this device only (localStorage).
+
+const LS = 'kais_write_v1';
+const $ = id => document.getElementById(id);
+const esc = s => String(s == null ? '' : s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+const mmss = s => { s = Math.max(0, Math.ceil(s)); return Math.floor(s / 60) + ':' + String(s % 60).padStart(2, '0'); };
+const words = t => (t.trim().match(/[A-Za-z0-9'’-]+/g) || []).length;
+
+const TYPE = {
+  op: ['رأي: أوافق أم لا', 'قل رأيك بوضوح في المقدمة: هل توافق أم لا. ثم اكتب فقرتين، في كل فقرة سبب ومثال يدعمه. وفي الخاتمة أعد رأيك بكلمات أخرى.'],
+  dis: ['نقاش رأيين', 'اشرح الرأي الأول في فقرة، والرأي الثاني في فقرة. وقل رأيك أنت بوضوح في المقدمة والخاتمة، ولا تنسَه، فهو جزء من السؤال.'],
+  adv: ['مزايا وعيوب', 'اكتب فقرة للمزايا وفقرة للعيوب، مع مثال في كل منهما. وإن كان السؤال «هل تفوق المزايا العيوب؟» فقل رأيك بوضوح في المقدمة والخاتمة.'],
+  prob: ['مشكلة وحل', 'اكتب فقرة للأسباب أو المشكلات، وفقرة للحلول. واجعل كل حل مرتبطًا بسبب ذكرته، فهذا ما يجعل المقالة مترابطة.'],
+  two: ['سؤالان', 'في الموضوع سؤالان. أجب عن كل سؤال في فقرة مستقلة، ولا تترك أحدهما، فترك سؤال يخفض درجتك كثيرًا.'],
+};
+const PHASE = {
+  1: 'المرحلة 1 من 4: مواضيع قريبة من الحياة اليومية',
+  2: 'المرحلة 2 من 4: يدخل نقاش الرأيين',
+  3: 'المرحلة 3 من 4: تدخل المشكلات والحلول، ومواضيع أعمق',
+  4: 'المرحلة 4 من 4: مستوى الامتحان الحقيقي',
+};
+
+let DAYS = null, THEMES = {}, STATUS = 'loading';
+let D = { done: {}, drafts: {}, used: {}, mins: 20 };
+try { const r = JSON.parse(localStorage.getItem(LS)); if (r && typeof r === 'object') D = Object.assign(D, r); } catch (e) {}
+let saveT = 0;
+const save = now => { const w = () => { try { localStorage.setItem(LS, JSON.stringify(D)); } catch (e) {} }; clearTimeout(saveT); if (now) w(); else saveT = setTimeout(w, 600); };
+
+let H = { toast: () => {}, chime: () => {} };
+let view = null;          // null = list; else day index
+let wake = null;
+
+export function setWriteData(d, why) {
+  if (d && d.all && Array.isArray(d.all.days) && d.all.days.length) {
+    DAYS = d.all.days; THEMES = d.all.themes || {}; STATUS = 'ok';
+  } else {
+    DAYS = null; STATUS = why || (d ? 'empty' : 'error');
+    if (!$('write').hidden) close();
+  }
+  renderCard();
+}
+
+/* ---------- timer: counts down from the set minutes, per topic ---------- */
+const T = { on: false, last: Date.now(), rang: {} };
+// today's topic = the first one not finished yet
+const nextDay = () => { const k = DAYS.findIndex((_, i) => !D.done[i]); return k < 0 ? DAYS.length - 1 : k; };
+const left = i => D.mins * 60 - (D.used[i] || 0);
+function tick() {
+  const now = Date.now(), dt = Math.min(5, (now - T.last) / 1000); T.last = now;
+  if (view == null || $('write').hidden || document.hidden || !T.on) return;
+  D.used[view] = (D.used[view] || 0) + dt; save();
+  if (left(view) <= 0 && !T.rang[view]) { T.rang[view] = 1; T.on = false; H.chime(); H.toast('انتهت ' + D.mins + ' دقيقة. أكمل جملتك الأخيرة، ثم انسخ ما كتبت.'); save(true); }
+  updateTimer();
+}
+setInterval(tick, 1000);
+function updateTimer() {
+  if (view == null || !$('wTime')) return;
+  const l = left(view), tot = D.mins * 60, over = l <= 0;
+  $('wTime').textContent = over ? '0:00' : mmss(l);
+  $('wPr').style.strokeDashoffset = (326.7 * Math.min(1, Math.max(0, (tot - l) / tot))).toFixed(1);
+  $('wRing').classList.toggle('over', over);
+  $('wSub').textContent = over ? 'انتهى الوقت' : T.on ? 'الوقت المتبقي' : (D.used[view] ? 'متوقف' : 'اضغط «ابدأ» ثم اكتب');
+  const b = $('wGo');
+  b.textContent = over ? 'أعد المؤقت' : T.on ? 'إيقاف مؤقت' : D.used[view] ? 'تابع' : 'ابدأ ' + D.mins + ' دقيقة';
+  b.classList.toggle('ghost', T.on);
+}
+
+/* ---------- open / close ---------- */
+export function initWrite(helpers) {
+  H = Object.assign(H, helpers || {});
+  $('wrOpen').addEventListener('click', () => open(nextDay()));
+  $('wrBack').addEventListener('click', back);
+  $('wrList').addEventListener('click', () => { leaveDay(); view = null; renderList(); });
+  document.addEventListener('keydown', e => { if (e.key === 'Escape' && !$('write').hidden) back(); });
+  document.addEventListener('visibilitychange', () => { T.last = Date.now(); if (document.hidden) save(true); else { renderCard(); if (!$('write').hidden) askWake(); } });
+  window.addEventListener('pagehide', () => save(true));
+  renderCard();
+}
+const NOT_READY = {
+  loading: 'جارٍ تحميل المواضيع…',
+  out: 'سجّل الدخول لتظهر مواضيع الكتابة.',
+  empty: 'لم تُضف مواضيع الكتابة إلى حسابك بعد.',
+  error: 'تعذّر تحميل المواضيع. افتح التطبيق وأنت متصل بالإنترنت مرة واحدة.',
+};
+export function renderCard() {
+  if (STATUS !== 'ok') { $('wrCount').textContent = ''; $('wrTitle').textContent = 'تدرّب على كتابة المقالات'; $('wrSub').textContent = NOT_READY[STATUS]; $('wrBar').style.width = '0%'; return; }
+  const n = Object.keys(D.done).length, k = nextDay(), d = DAYS[k];
+  $('wrCount').textContent = n + ' من ' + DAYS.length;
+  $('wrTitle').textContent = 'موضوع اليوم ' + d.n + ' من ' + DAYS.length;
+  $('wrSub').textContent = TYPE[d.ty][0] + ' · ' + (THEMES[d.th] || d.th) + (D.drafts[k] ? ' · بدأت الكتابة' : '');
+  $('wrBar').style.width = (n / DAYS.length * 100).toFixed(1) + '%';
+}
+function open(i) {
+  if (STATUS !== 'ok') { H.toast(NOT_READY[STATUS], true); return; }
+  $('write').hidden = false; document.body.style.overflow = 'hidden';
+  renderDay(i); askWake();
+}
+function close() {
+  leaveDay(); view = null; $('write').hidden = true; document.body.style.overflow = '';
+  releaseWake(); save(true); renderCard();
+}
+function back() { if (view == null) { renderDay(nextDay()); return; } close(); }
+function leaveDay() { T.on = false; save(true); }
+
+/* ---------- one day ---------- */
+function renderDay(i) {
+  leaveDay(); view = i; const d = DAYS[i], done = !!D.done[i];
+  $('wrHead').textContent = 'اليوم ' + d.n;
+  const ty = TYPE[d.ty];
+  $('wrbody').innerHTML =
+    '<div class="sp-meta">' + PHASE[d.ph] + '</div>' +
+    '<div class="wr-chips"><span class="chip">' + ty[0] + '</span><span class="chip">' + esc(THEMES[d.th] || d.th) + '</span></div>' +
+    '<div class="card wr-task ltr">' + esc(d.p) + '</div>' +
+    '<details class="wr-how"><summary>كيف أكتب هذا النوع؟</summary><p>' + ty[1] + '</p><p>في الامتحان الحقيقي عندك 40 دقيقة و250 كلمة على الأقل. في ' + D.mins + ' دقيقة اجعل هدفك 150 كلمة أولًا، ثم زِد مع الأيام.</p></details>' +
+    '<div class="card wr-timer"><div class="sp-ring" id="wRing"><svg viewBox="0 0 120 120"><circle class="tr" cx="60" cy="60" r="52" fill="none" stroke-width="10"/><circle class="pr" id="wPr" cx="60" cy="60" r="52" fill="none" stroke-width="10" stroke-linecap="round" stroke-dasharray="326.7" stroke-dashoffset="0"/></svg><div class="lbl"><b class="num" id="wTime"></b><span id="wSub"></span></div></div>' +
+    '<button class="btn wide" id="wGo"></button></div>' +
+    '<textarea id="wText" class="wr-text ltr" dir="ltr" spellcheck="false" autocorrect="off" autocomplete="off" autocapitalize="sentences" placeholder="Write your essay here…"></textarea>' +
+    '<div class="wr-count"><span id="wWords" class="num"></span></div>' +
+    '<div class="wr-copy"><button class="btn" id="wCopy">انسخ ما كتبت</button><button class="btn ghost" id="wCopyT">انسخ مع الموضوع</button></div>' +
+    '<button class="sp-done" id="wDone" aria-pressed="' + done + '">' + (done ? '✓ أنهيت هذا الموضوع' : 'أنهيت هذا الموضوع') + '</button>' +
+    '<div class="sp-nav">' + (i > 0 ? '<button id="wPrev">اليوم السابق</button>' : '<span></span>') + (i < DAYS.length - 1 ? '<button class="pri" id="wNext">اليوم التالي</button>' : '<span></span>') + '</div>';
+  const ta = $('wText');
+  ta.value = D.drafts[i] || '';
+  const count = () => { const n = words(ta.value); $('wWords').textContent = n + (n === 1 ? ' كلمة' : ' كلمة') + (n >= 250 ? ' · وصلت إلى طول الامتحان' : n >= 150 ? ' · تجاوزت 150' : ''); };
+  const fit = () => { ta.style.height = 'auto'; ta.style.height = Math.max(ta.scrollHeight, 260) + 'px'; };
+  count(); requestAnimationFrame(fit);
+  ta.addEventListener('input', () => { if (ta.value) D.drafts[i] = ta.value; else delete D.drafts[i]; save(); count(); fit(); });
+  $('wGo').onclick = () => {
+    if (left(i) <= 0) { D.used[i] = 0; delete T.rang[i]; T.on = true; }
+    else T.on = !T.on;
+    T.last = Date.now(); save(true); updateTimer(); if (T.on) ta.focus();
+  };
+  $('wCopy').onclick = () => copy(ta.value, 'نُسخ ما كتبته. الصقه في تطبيق التصحيح.');
+  $('wCopyT').onclick = () => copy('Task: ' + d.p + '\n\nMy essay:\n' + ta.value, 'نُسخ الموضوع مع مقالتك. الصقهما في تطبيق التصحيح.');
+  $('wDone').onclick = () => {
+    if (D.done[i]) delete D.done[i]; else D.done[i] = Date.now();
+    save(true); const b = $('wDone'); b.setAttribute('aria-pressed', !!D.done[i]); b.textContent = D.done[i] ? '✓ أنهيت هذا الموضوع' : 'أنهيت هذا الموضوع';
+    if (D.done[i]) H.toast('أحسنت! سُجّل اليوم ' + d.n + ' منتهيًا.');
+  };
+  const prev = $('wPrev'), next = $('wNext');
+  if (prev) prev.onclick = () => go(i - 1);
+  if (next) next.onclick = () => go(i + 1);
+  updateTimer();
+  $('wrscroll').scrollTop = 0;
+}
+function go(i) { renderDay(i); }
+async function copy(text, ok) {
+  if (!text.trim()) { H.toast('لم تكتب شيئًا بعد.', true); return; }
+  try { await navigator.clipboard.writeText(text); H.toast(ok); }
+  catch (e) {
+    const t = document.createElement('textarea'); t.value = text; t.setAttribute('readonly', ''); t.style.position = 'fixed'; t.style.opacity = '0';
+    document.body.appendChild(t); t.select(); let done = false; try { done = document.execCommand('copy'); } catch (x) {}
+    t.remove(); H.toast(done ? ok : 'تعذّر النسخ. حدّد النص بإصبعك وانسخه.', !done);
+  }
+}
+
+/* ---------- all days ---------- */
+function renderList() {
+  $('wrHead').textContent = 'كل المواضيع';
+  let h = '<div class="card sp-goal"><span>مدة الكتابة لكل موضوع</span><div class="step"><button id="wmM" aria-label="أنقص المدة">−</button><b class="num" id="wmV">' + D.mins + ' د</b><button id="wmP" aria-label="زد المدة">+</button></div></div>';
+  h += '<p class="sp-tip">رتّبت المواضيع على أربع مراحل تزداد صعوبة. وفي كل مرحلة يتغيّر نوع المقالة كل يوم، ولا يتكرّر المجال نفسه قبل أسبوع.</p>';
+  let ph = 0;
+  h += '<div class="sp-list">';
+  DAYS.forEach((d, i) => {
+    if (d.ph !== ph) { ph = d.ph; h += '<div class="sp-grp">' + PHASE[ph] + '</div>'; }
+    h += '<button class="sp-row wr-row' + (i === nextDay() ? ' cur' : '') + '" data-i="' + i + '"><span class="dn num">' + d.n + '</span><span class="nm ltr">' + esc(d.p) + '</span>' + (D.done[i] ? '<span class="ck">✓</span>' : D.drafts[i] ? '<span class="ct">بدأت</span>' : '') + '</button>';
+  });
+  h += '</div>';
+  $('wrbody').innerHTML = h;
+  const setM = x => { D.mins = Math.min(60, Math.max(5, D.mins + x)); save(); $('wmV').textContent = D.mins + ' د'; };
+  $('wmM').onclick = () => setM(-5); $('wmP').onclick = () => setM(5);
+  $('wrbody').querySelectorAll('.wr-row').forEach(b => { b.onclick = () => go(+b.dataset.i); });
+  const cur = $('wrbody').querySelector('.wr-row.cur');
+  requestAnimationFrame(() => { $('wrscroll').scrollTop = cur ? cur.offsetTop - 120 : 0; });
+}
+
+async function askWake() { try { if (navigator.wakeLock && !wake) { wake = await navigator.wakeLock.request('screen'); wake.addEventListener('release', () => { wake = null; }); } } catch (e) { wake = null; } }
+function releaseWake() { try { if (wake) wake.release(); } catch (e) {} wake = null; }

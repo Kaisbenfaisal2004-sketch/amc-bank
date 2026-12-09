@@ -17,3 +17,7 @@ No book text or pictures are ever stored in this public repository — they live
 The questions are private too: they live in Firestore at `library/_speaking/parts/{p1,p2,p3}` (no header
 document, so they never appear on the shelf). Load or update them with an import file of type
 `kais-library-speaking` (Part 2 groups may carry an `ar` label) through the same «إضافة رواية أو أسئلة» button. Speaking progress stays on the device.
+
+## Writing practice topics
+365 essay topics (IELTS Task 2 style) live in Firestore at `library/_writing/parts/all`, added with an import
+file of type `kais-library-writing`. Drafts, finished days and timer use stay on the device.
