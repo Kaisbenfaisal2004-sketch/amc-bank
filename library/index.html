@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <title>مكتبة قيس</title>
 <meta name="theme-color" content="#1d4f91">
-<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self'; connect-src 'self' https://firestore.googleapis.com https://identitytoolkit.googleapis.com https://securetoken.googleapis.com; frame-src 'none'; object-src 'none'; base-uri 'self'; form-action 'self'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; media-src 'self' blob:; font-src 'self'; connect-src 'self' https://firestore.googleapis.com https://identitytoolkit.googleapis.com https://securetoken.googleapis.com; frame-src 'none'; object-src 'none'; base-uri 'self'; form-action 'self'">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-title" content="مكتبتي">
@@ -55,6 +55,14 @@
     <div class="card cont" id="cont"></div>
   </section>
 
+  <section id="spkWrap">
+    <div class="sec-h"><h2>المحادثة</h2><span id="spkCount"></span></div>
+    <button class="card spk" id="spkOpen">
+      <span class="ic"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/></svg></span>
+      <span class="t"><b>تدرّب على أسئلة IELTS للمحادثة</b><span id="spkSub"></span><span class="pbar"><u id="spkBar"></u></span></span>
+    </button>
+  </section>
+
   <section id="shelfWrap">
     <div class="sec-h"><h2>الروايات</h2><span id="libCount"></span></div>
     <div class="shelf" id="shelf"><div class="empty">جارٍ تحميل المكتبة…</div></div>
@@ -78,7 +86,7 @@
     <div id="accIn" hidden>
       <div class="row acc"><span class="tip">الحساب: <b id="accWho" dir="ltr"></b></span><button class="link" id="sOut">خروج</button></div>
       <div class="row">
-        <span>إضافة رواية أو تحديثها</span>
+        <span>إضافة رواية أو أسئلة</span>
         <label class="btn ghost small" for="impFile">اختر الملف</label>
         <input type="file" id="impFile" accept=".json,application/json" hidden>
       </div>
@@ -101,6 +109,15 @@
     <div dir="ltr"><b class="num" id="tTime">0:00</b> <span class="st2" id="tSub">/ 30:00</span></div>
     <button class="pp" id="tPP" aria-label="إيقاف المؤقت مؤقتًا"></button>
   </div>
+</div>
+
+<div id="speak" hidden>
+  <div class="rbar">
+    <button class="ib" id="spBack" aria-label="رجوع"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 6l6 6-6 6"/></svg></button>
+    <div class="rt" id="spTitle">المحادثة</div>
+    <span class="ib"></span>
+  </div>
+  <div id="spscroll"><div id="spbody"></div></div>
 </div>
 
 <div id="scrim" class="scrim" hidden></div>

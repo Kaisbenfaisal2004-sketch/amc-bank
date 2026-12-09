@@ -1,6 +1,7 @@
 // مكتبة قيس — reading app. Local-first: everything is kept on the device (localStorage + Firestore's
 // on-device cache) and synced to the owner's Firebase account whenever the internet is available.
 import { createStore } from './store.js';
+import { initSpeak, setSpeakData } from './speak.js';
 
 const IDLE_MS = 4 * 60 * 1000, IDLE_REFUND = 150;
 const $ = id => document.getElementById(id);
@@ -73,6 +74,7 @@ async function start() {
     $('signin').hidden = true; $('accIn').hidden = false; $('accWho').textContent = u.email || '';
     watchState();
     await refreshLibrary();
+    loadSpeaking();
   });
 }
 let stateErr = false;
@@ -84,8 +86,11 @@ function watchState() {
     if (!meta.fromCache) { setSync(meta.pending ? 'wait' : 'on'); if (!firstServer) { firstServer = true; push(); } }
   });
 }
+async function loadSpeaking() {
+  try { setSpeakData(await store.loadSpeaking()); } catch (e) { setSpeakData(null, 'error'); }
+}
 function showSignedOut(msg) {
-  user = null; LIB = null;
+  user = null; LIB = null; setSpeakData(null, 'out');
   $('signin').hidden = false; $('accIn').hidden = true; setSync('local');
   $('contWrap').hidden = true;
   $('shelf').innerHTML = '<div class="empty">' + esc(msg || 'سجّل الدخول لتظهر رواياتك.') + '</div>';
@@ -122,7 +127,7 @@ async function refreshLibrary() {
   if (cachedList && !LIB) { LIB = cachedList; renderHome(); }
   try {
     const list = await store.listBooks();
-    LIB = list.map(({ cover, ...m }) => Object.assign(m, { cover }));
+    LIB = list.filter(m => m.id.charAt(0) !== '_').map(({ cover, ...m }) => Object.assign(m, { cover }));
     lsSet(LS_LIB, LIB);
   } catch (e) {
     const deniedErr = e && /permission-denied/.test(e.code || '');
@@ -243,6 +248,12 @@ async function importText(text) {
   if (!navigator.onLine) { say('الإضافة تحتاج إنترنت. جرّب حين يعود الاتصال.'); return; }
   let data;
   try { data = JSON.parse(text); } catch (x) { say('هذا الملف ليس ملف رواية صالحًا.'); return; }
+  if (data && data.type === 'kais-library-speaking') {
+    if (!data.p1 || !data.p2 || !data.p3) { say('ملف أسئلة المحادثة ناقص.'); return; }
+    try { say('جارٍ رفع أسئلة المحادثة…'); await store.importSpeaking(data); await loadSpeaking(); say('أُضيفت أسئلة المحادثة إلى حسابك.'); }
+    catch (x) { say('تعذّر رفع أسئلة المحادثة (' + ((x && x.code) || 'خطأ') + '). أعد المحاولة والاتصال جيد.'); }
+    return;
+  }
   // one book, or a bundle of several books
   const books = data && data.type === 'kais-library-bundle' && Array.isArray(data.books) ? data.books : [data];
   const ok = b => b && b.type === 'kais-library-book' && b.id && b.meta && Array.isArray(b.parts);
@@ -463,4 +474,5 @@ if ('serviceWorker' in navigator) {
   window.addEventListener('load', () => { navigator.serviceWorker.register('sw.js', { scope: './' }).catch(() => {}); });
 }
 
+initSpeak({ toast, chime });
 start();

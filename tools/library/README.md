@@ -12,3 +12,8 @@ No book text or pictures are ever stored in this public repository — they live
 
 ## Firestore rules
 `../firestore.rules` covers both apps (`users/{uid}/reading/state` and `library/**` were added for this app).
+
+## Speaking practice questions
+The questions are private too: they live in Firestore at `library/_speaking/parts/{p1,p2,p3}` (no header
+document, so they never appear on the shelf). Load or update them with an import file of type
+`kais-library-speaking` through the same «إضافة رواية أو أسئلة» button. Speaking progress stays on the device.

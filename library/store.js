@@ -4,6 +4,7 @@
 //   library/{bookId}/parts/{NN}      → { index, n, title, words, blocks:[...] }
 //   library/{bookId}/images/{name}   → { data: "data:image/jpeg;base64,..." }
 //   users/{uid}/reading/state        → { v, goal, goalAt, days:{date:secs}, books:{id:{...}}, prefs }
+//   library/_speaking/parts/{p1,p2,p3} → speaking questions (no header doc, so it never shows up as a book)
 // Firestore keeps a copy on the device (persistent cache), so books and progress work offline.
 import { firebaseConfig } from '../config.js';
 
@@ -72,6 +73,18 @@ export async function createStore() {
       }
       // the header goes last, so a half-finished import never shows up as a book
       await Promise.race([fb.setDoc(fb.doc(db, 'library', id), b.meta), timeout(60000)]);
+    },
+
+    // speaking practice questions: kept beside the books, under the same owner-only rule
+    async loadSpeaking() {
+      const s = await readDocs(fb.collection(db, 'library', '_speaking', 'parts'), false);
+      const out = {}; s.docs.forEach(d => { out[d.id] = d.data(); });
+      return out;
+    },
+    async importSpeaking(data) {
+      const bt = fb.writeBatch(db);
+      ['p1', 'p2', 'p3'].forEach(k => bt.set(fb.doc(db, 'library', '_speaking', 'parts', k), Object.assign({ version: data.version || '' }, data[k])));
+      await Promise.race([bt.commit(), timeout(90000)]);
     },
 
     watchState(cb) {
