@@ -24,9 +24,9 @@ export function setSpeakData(d, why) {
     TOPICS = {
       1: qs('p1', d.p1.topics || []),
       3: qs('p3', d.p3.topics || []),
-      2: (d.p2.groups || []).flatMap(({ g, cards }) => cards.map(({ c, p, e }) => {
+      2: (d.p2.groups || []).flatMap(({ g, ar, cards }) => cards.map(({ c, p, e }) => {
         const id = 'p2-' + slug(c);
-        return { id, name: c, group: g, items: [{ id, cue: c, pts: p, end: e }] };
+        return { id, name: c, group: g, groupAr: ar || GROUP_AR[g] || g, items: [{ id, cue: c, pts: p, end: e }] };
       })),
     };
     ALL_IDS = [1, 2, 3].flatMap(p => TOPICS[p].flatMap(t => t.items.map(x => x.id)));
@@ -148,7 +148,7 @@ function renderList() {
   let group = null;
   h += '<div class="sp-list">';
   TOPICS[part].forEach((t, ti) => {
-    if (part === 2 && t.group !== group) { group = t.group; h += '<div class="sp-grp">' + esc(GROUP_AR[group] || group) + '</div>'; }
+    if (part === 2 && t.group !== group) { group = t.group; h += '<div class="sp-grp">' + esc(t.groupAr) + '</div>'; }
     const d = topicDone(t), all = d === t.items.length;
     h += '<button class="sp-row" data-t="' + ti + '"><span class="nm ltr">' + esc(t.name) + '</span>' +
       (part === 2 ? (all ? '<span class="ck">✓</span>' : '') : '<span class="ct num' + (all ? ' all' : '') + '">' + (all ? '✓ ' : '') + d + '/' + t.items.length + '</span>') + '</button>';
@@ -181,7 +181,7 @@ function renderItem() {
   $('spTitle').textContent = 'الجزء ' + part;
   let h = '';
   if (part === 2) {
-    h += '<div class="sp-meta">' + esc(GROUP_AR[t.group] || t.group) + ' · البطاقة ' + (ti + 1) + ' من ' + TOPICS[2].length + '</div>';
+    h += '<div class="sp-meta">' + esc(t.groupAr) + ' · البطاقة ' + (ti + 1) + ' من ' + TOPICS[2].length + '</div>';
     h += '<div class="card sp-cue ltr"><p class="c">' + esc(it.cue) + '</p><p class="s">You should say:</p><ul>' + it.pts.map(p => '<li>' + esc(p) + '</li>').join('') + '</ul><p class="e">' + esc(it.end) + '</p></div>';
     h += '<div class="card sp-rec" id="spRec"></div>';
   } else {
