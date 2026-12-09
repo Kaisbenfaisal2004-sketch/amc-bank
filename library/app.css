@@ -204,7 +204,7 @@ button:focus-visible,a:focus-visible,input:focus-visible{outline:2px solid var(-
 #speak[hidden]{display:none!important}
 #speak .rt{font-size:.95rem;color:var(--fg);font-weight:600}
 #spscroll{flex:1;overflow-y:auto;-webkit-overflow-scrolling:touch;overscroll-behavior:contain}
-#spbody{direction:rtl;max-width:560px;margin:0 auto;padding-left:max(16px,env(safe-area-inset-left,0px));padding-right:max(16px,env(safe-area-inset-right,0px));padding-block:16px calc(env(safe-area-inset-bottom,0px) + 40px);display:flex;flex-direction:column;gap:14px}
+#spbody{direction:rtl;max-width:560px;margin:0 auto;padding-left:max(16px,env(safe-area-inset-left,0px));padding-right:max(16px,env(safe-area-inset-right,0px));padding-block:16px calc(env(safe-area-inset-bottom,0px) + 110px);display:flex;flex-direction:column;gap:14px}
 .sp-parts button{font-size:.95rem;padding:10px 4px}
 .sp-tip{font-size:.9rem;color:var(--muted);line-height:1.7;margin:0}
 .sp-prog{display:flex;align-items:center;gap:10px}
@@ -228,15 +228,7 @@ button:focus-visible,a:focus-visible,input:focus-visible{outline:2px solid var(-
 .sp-cue .e{margin:0;font-weight:600}
 .sp-rec{padding:18px;display:flex;flex-direction:column;align-items:center;gap:12px;text-align:center}
 .sp-st{font-size:.95rem;color:var(--muted);line-height:1.6}
-.sp-st.rec{color:#c0392b;font-weight:600}
-.sp-st.small{font-size:.82rem;margin-top:-6px}
-.sp-err{color:#c0392b;font-size:.88rem;margin:0;line-height:1.6}
-.sp-big{font-size:2.6rem;font-weight:700;line-height:1}
-.sp-mic{width:84px;height:84px;border-radius:50%;display:grid;place-items:center;background:var(--accent);color:var(--accent-fg);box-shadow:0 8px 24px -10px rgb(0 0 0 / .45)}
-.sp-mic svg{width:38px;height:38px}
-.sp-mic.on{background:#c0392b;color:#fff;animation:sppulse 1.4s ease-in-out infinite}
-@keyframes sppulse{0%,100%{box-shadow:0 0 0 0 rgb(192 57 43 / .45)}50%{box-shadow:0 0 0 14px rgb(192 57 43 / 0)}}
-.sp-rec audio{width:100%}
+.sp-st.talk{color:#c0392b;font-weight:600}
 .sp-rec .btn{font-size:1rem}
 .sp-ring{width:150px;height:150px;position:relative}
 .sp-ring svg{width:100%;height:100%;transform:rotate(-90deg)}
@@ -251,3 +243,5 @@ button:focus-visible,a:focus-visible,input:focus-visible{outline:2px solid var(-
 .sp-nav{display:flex;justify-content:space-between;gap:10px}
 .sp-nav button{padding:12px 18px;border-radius:12px;background:var(--sunk);font-weight:600;font-size:.95rem}
 .sp-nav button.pri{background:var(--accent);color:var(--accent-fg)}
+.sp-goal{padding:14px 16px;display:flex;justify-content:space-between;align-items:center;gap:12px}
+#spkBar.ok{background:var(--good)}
