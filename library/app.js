@@ -3,6 +3,7 @@
 import { createStore } from './store.js';
 import { initSpeak, setSpeakData } from './speak.js';
 import { initWrite, setWriteData } from './write.js';
+import { startSync, stopSync, flushSync } from './progress.js';
 
 const IDLE_MS = 4 * 60 * 1000, IDLE_REFUND = 150;
 const $ = id => document.getElementById(id);
@@ -74,6 +75,7 @@ async function start() {
     if (!u) { showSignedOut(); return; }
     $('signin').hidden = true; $('accIn').hidden = false; $('accWho').textContent = u.email || '';
     watchState();
+    startSync(store);
     await refreshLibrary();
     loadSpeaking(); loadWriting();
   });
@@ -94,7 +96,7 @@ async function loadWriting() {
   try { setWriteData(await store.loadWriting()); } catch (e) { setWriteData(null, 'error'); }
 }
 function showSignedOut(msg) {
-  user = null; LIB = null; setSpeakData(null, 'out'); setWriteData(null, 'out');
+  user = null; LIB = null; stopSync(); setSpeakData(null, 'out'); setWriteData(null, 'out');
   $('signin').hidden = false; $('accIn').hidden = true; setSync('local');
   $('contWrap').hidden = true;
   shelfLevel = null; shelfHead('الروايات', '', false); $('shelf').classList.remove('levels');
@@ -123,7 +125,7 @@ $('sReset').addEventListener('click', async () => {
   catch (x) { err.textContent = 'تعذّر الإرسال. تأكد من البريد والاتصال.'; }
   err.hidden = false;
 });
-$('sOut').addEventListener('click', async () => { await push(); try { await store.signOut(); } catch (e) {} });
+$('sOut').addEventListener('click', async () => { flushSync(); await push(); try { await store.signOut(); } catch (e) {} });
 
 /* ---------- library ---------- */
 let LIB = null; const BOOKS = {};

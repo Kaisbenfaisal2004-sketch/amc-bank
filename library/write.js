@@ -1,7 +1,9 @@
 // Writing practice: one IELTS Task 2 style essay topic per day for a year, a 20-minute timer, a text box,
 // and buttons that copy the essay for correction elsewhere.
 // The topics live in the owner's Firebase account (library/_writing), like the books — never in these public files.
-// Drafts and progress are kept on this device only (localStorage).
+// Drafts and progress are kept on the device and synced through the account (progress.js).
+
+import { register } from './progress.js';
 
 const LS = 'kais_write_v1';
 const $ = id => document.getElementById(id);
@@ -26,8 +28,13 @@ const PHASE = {
 let DAYS = null, THEMES = {}, STATUS = 'loading';
 let D = { done: {}, drafts: {}, used: {}, mins: 20 };
 try { const r = JSON.parse(localStorage.getItem(LS)); if (r && typeof r === 'object') D = Object.assign(D, r); } catch (e) {}
-let saveT = 0;
-const save = now => { const w = () => { try { localStorage.setItem(LS, JSON.stringify(D)); } catch (e) {} }; clearTimeout(saveT); if (now) w(); else saveT = setTimeout(w, 600); };
+D.off = D.off || {}; D.draftAt = D.draftAt || {}; D.usedAt = D.usedAt || {};
+// work saved before syncing existed gets the oldest possible time stamp
+Object.keys(D.drafts).forEach(i => { D.draftAt[i] = D.draftAt[i] || 1; });
+Object.keys(D.used).forEach(i => { D.usedAt[i] = D.usedAt[i] || 1; });
+if (!D.minsAt) D.minsAt = D.mins === 20 ? 0 : 1;
+let saveT = 0, changed = () => {};
+const save = now => { changed(); const w = () => { try { localStorage.setItem(LS, JSON.stringify(D)); } catch (e) {} }; clearTimeout(saveT); if (now) w(); else saveT = setTimeout(w, 600); };
 
 let H = { toast: () => {}, chime: () => {} };
 let view = null;          // null = list; else day index
@@ -51,7 +58,7 @@ const left = i => D.mins * 60 - (D.used[i] || 0);
 function tick() {
   const now = Date.now(), dt = Math.min(5, (now - T.last) / 1000); T.last = now;
   if (view == null || $('write').hidden || document.hidden || !T.on) return;
-  D.used[view] = (D.used[view] || 0) + dt; save();
+  D.used[view] = (D.used[view] || 0) + dt; D.usedAt[view] = Date.now(); save();
   if (left(view) <= 0 && !T.rang[view]) { T.rang[view] = 1; T.on = false; H.chime(); H.toast('انتهت ' + D.mins + ' دقيقة. أكمل جملتك الأخيرة، ثم انسخ ما كتبت.'); save(true); }
   updateTimer();
 }
@@ -70,6 +77,7 @@ function updateTimer() {
 
 /* ---------- open / close ---------- */
 export function initWrite(helpers) {
+  changed = register('write', { cloud, merge });
   H = Object.assign(H, helpers || {});
   $('wrOpen').addEventListener('click', () => open(nextDay()));
   $('wrBack').addEventListener('click', back);
@@ -127,16 +135,17 @@ function renderDay(i) {
   const count = () => { const n = words(ta.value); $('wWords').textContent = n + (n === 1 ? ' كلمة' : ' كلمة') + (n >= 250 ? ' · وصلت إلى طول الامتحان' : n >= 150 ? ' · تجاوزت 150' : ''); };
   const fit = () => { ta.style.height = 'auto'; ta.style.height = Math.max(ta.scrollHeight, 260) + 'px'; };
   count(); requestAnimationFrame(fit);
-  ta.addEventListener('input', () => { if (ta.value) D.drafts[i] = ta.value; else delete D.drafts[i]; save(); count(); fit(); });
+  ta.addEventListener('wr-sync', () => { count(); fit(); });
+  ta.addEventListener('input', () => { if (ta.value) D.drafts[i] = ta.value; else delete D.drafts[i]; D.draftAt[i] = Date.now(); save(); count(); fit(); });
   $('wGo').onclick = () => {
-    if (left(i) <= 0) { D.used[i] = 0; delete T.rang[i]; T.on = true; }
+    if (left(i) <= 0) { D.used[i] = 0; D.usedAt[i] = Date.now(); delete T.rang[i]; T.on = true; }
     else T.on = !T.on;
     T.last = Date.now(); save(true); updateTimer(); if (T.on) ta.focus();
   };
   $('wCopy').onclick = () => copy(ta.value, 'نُسخ ما كتبته. الصقه في تطبيق التصحيح.');
   $('wCopyT').onclick = () => copy('Task: ' + d.p + '\n\nMy essay:\n' + ta.value, 'نُسخ الموضوع مع مقالتك. الصقهما في تطبيق التصحيح.');
   $('wDone').onclick = () => {
-    if (D.done[i]) delete D.done[i]; else D.done[i] = Date.now();
+    if (D.done[i]) { delete D.done[i]; D.off[i] = Date.now(); } else { D.done[i] = Date.now(); delete D.off[i]; }
     save(true); const b = $('wDone'); b.setAttribute('aria-pressed', !!D.done[i]); b.textContent = D.done[i] ? '✓ أنهيت هذا الموضوع' : 'أنهيت هذا الموضوع';
     if (D.done[i]) H.toast('أحسنت! سُجّل اليوم ' + d.n + ' منتهيًا.');
   };
@@ -157,6 +166,39 @@ async function copy(text, ok) {
   }
 }
 
+/* ---------- sync with the account ---------- */
+function cloud() {
+  return { v: 1, done: D.done, off: D.off, drafts: D.drafts, draftAt: D.draftAt, used: D.used, usedAt: D.usedAt, mins: D.mins, minsAt: D.minsAt };
+}
+function merge(r) {
+  for (const i of new Set([...Object.keys(r.done || {}), ...Object.keys(r.off || {})])) {
+    const on = Math.max(D.done[i] || 0, (r.done || {})[i] || 0), off = Math.max(D.off[i] || 0, (r.off || {})[i] || 0);
+    if (on > off) { D.done[i] = on; delete D.off[i]; } else { D.off[i] = off; delete D.done[i]; }
+  }
+  for (const [i, at] of Object.entries(r.draftAt || {})) {
+    const mine = D.drafts[i] || '', theirs = (r.drafts || {})[i] || '', myAt = D.draftAt[i] || 0;
+    // time stamp 1 = old work never yet matched with the account; 2 or more = already shared
+    if (mine === theirs) { D.draftAt[i] = Math.max(myAt, at, 2); continue; }
+    if ((at === 1 || myAt === 1) && mine && theirs) {          // two different drafts of one topic: keep both
+      D.drafts[i] = mine.includes(theirs) ? mine : theirs.includes(mine) ? theirs : theirs + '\n\n----------\n\n' + mine;
+      D.draftAt[i] = Date.now();
+    } else if (at > myAt) {
+      if (theirs) D.drafts[i] = theirs; else delete D.drafts[i];
+      D.draftAt[i] = at;
+    }
+  }
+  for (const [i, at] of Object.entries(r.usedAt || {})) if (at > (D.usedAt[i] || 0) || (at === 1 && D.usedAt[i] === 1 && (r.used || {})[i] > D.used[i])) { D.used[i] = (r.used || {})[i] || 0; D.usedAt[i] = at; }
+  if ((r.minsAt || 0) > D.minsAt || ((r.minsAt || 0) === D.minsAt && r.mins > D.mins && D.minsAt)) { D.mins = r.mins; D.minsAt = r.minsAt; }
+  try { localStorage.setItem(LS, JSON.stringify(D)); } catch (e) {}
+  renderCard();
+  if ($('write').hidden || STATUS !== 'ok') return;
+  if (view == null) { const y = $('wrscroll').scrollTop; renderList(); requestAnimationFrame(() => { $('wrscroll').scrollTop = y; }); return; }
+  const ta = $('wText'), text = D.drafts[view] || '';
+  if (ta && ta.value !== text) { ta.value = text; ta.dispatchEvent(new Event('wr-sync')); }
+  const b = $('wDone'); if (b) { b.setAttribute('aria-pressed', !!D.done[view]); b.textContent = D.done[view] ? '✓ أنهيت هذا الموضوع' : 'أنهيت هذا الموضوع'; }
+  updateTimer();
+}
+
 /* ---------- all days ---------- */
 function renderList() {
   $('wrHead').textContent = 'كل المواضيع';
@@ -170,7 +212,7 @@ function renderList() {
   });
   h += '</div>';
   $('wrbody').innerHTML = h;
-  const setM = x => { D.mins = Math.min(60, Math.max(5, D.mins + x)); save(); $('wmV').textContent = D.mins + ' د'; };
+  const setM = x => { D.mins = Math.min(60, Math.max(5, D.mins + x)); D.minsAt = Date.now(); save(); $('wmV').textContent = D.mins + ' د'; };
   $('wmM').onclick = () => setM(-5); $('wmP').onclick = () => setM(5);
   $('wrbody').querySelectorAll('.wr-row').forEach(b => { b.onclick = () => go(+b.dataset.i); });
   const cur = $('wrbody').querySelector('.wr-row.cur');

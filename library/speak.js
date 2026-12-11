@@ -1,6 +1,8 @@
 // Speaking practice (IELTS-style): pick a part and a topic and answer out loud, against a daily speaking-time goal.
 // The questions live in the owner's Firebase account (library/_speaking), like the books — never in these public files.
-// Progress and speaking time are kept on this device only (localStorage), so the synced reading state and its rules stay as they are.
+// Progress and speaking time are kept on the device and synced through the account (progress.js).
+
+import { register } from './progress.js';
 
 const LS = 'kais_speak_v1';
 const $ = id => document.getElementById(id);
@@ -48,8 +50,13 @@ export function setSpeakData(d, why) {
 let D = { done: {}, part: 1, goal: 30, days: {} };
 try { const r = JSON.parse(localStorage.getItem(LS)); if (r && typeof r === 'object') D = Object.assign(D, r); } catch (e) {}
 D.days = D.days || {}; D.goal = D.goal || 30;
+// days = seconds spoken on this device; others = the same for every other device, from the account
+D.off = D.off || {}; D.others = D.others || {};
+D.dev = D.dev || Math.random().toString(36).slice(2, 10);
+if (!D.goalAt) D.goalAt = D.goal === 30 ? 0 : 1;
 let saveT = 0;
-const save = (now) => { const w = () => { try { localStorage.setItem(LS, JSON.stringify(D)); } catch (e) {} }; clearTimeout(saveT); if (now) w(); else saveT = setTimeout(w, 800); };
+let changed = () => {};
+const save = (now) => { changed(); const w = () => { try { localStorage.setItem(LS, JSON.stringify(D)); } catch (e) {} }; clearTimeout(saveT); if (now) w(); else saveT = setTimeout(w, 800); };
 
 let H = { toast: () => {}, chime: () => {} };
 let view = null;           // null = list; else { part, ti, qi }
@@ -57,16 +64,16 @@ let loop = 0, wake = null;
 
 /* ---------- daily speaking timer ---------- */
 const T = { on: false, started: false, idle: false, lastAct: Date.now(), lastTick: Date.now() };
-const today = () => D.days[dayKey()] || 0;
+const today = () => { const k = dayKey(); return Object.values(D.others).reduce((a, d) => a + (d[k] || 0), D.days[k] || 0); };
 function tick() {
   const now = Date.now(), dt = Math.min(5, (now - T.lastTick) / 1000); T.lastTick = now;
   if ($('speak').hidden || document.hidden || !T.on || T.idle) return;
   if (now - T.lastAct > IDLE_MS) {
     T.idle = true; const k = dayKey(); D.days[k] = Math.max(0, (D.days[k] || 0) - IDLE_REFUND); save(true); updateTimer(); return;
   }
-  const before = today(), k = dayKey(); D.days[k] = before + dt;
+  const before = today(), k = dayKey(); D.days[k] = (D.days[k] || 0) + dt;
   const goal = D.goal * 60;
-  if (before < goal && D.days[k] >= goal) { H.toast('أتممت هدف المحادثة اليوم: ' + D.goal + ' دقيقة. أحسنت!'); H.chime(); save(true); }
+  if (before < goal && before + dt >= goal) { H.toast('أتممت هدف المحادثة اليوم: ' + D.goal + ' دقيقة. أحسنت!'); H.chime(); save(true); }
   else save();
   updateTimer();
 }
@@ -90,6 +97,7 @@ const P = { phase: 'idle', t0: 0, warned: false, secs: 0 };   // idle | prep | t
 
 /* ---------- open / close ---------- */
 export function initSpeak(helpers) {
+  changed = register('speak', { cloud, merge });
   H = Object.assign(H, helpers || {});
   $('spkOpen').addEventListener('click', open);
   $('spBack').addEventListener('click', back);
@@ -163,7 +171,7 @@ function renderList() {
   $('spbody').innerHTML = h;
   $('spscroll').scrollTop = 0;
   $('spParts').onclick = e => { const b = e.target.closest('button'); if (!b) return; D.part = +b.dataset.p; save(); renderList(); };
-  const setGoal = d => { D.goal = Math.min(120, Math.max(5, D.goal + d)); save(); $('sgV').textContent = D.goal + ' د'; updateTimer(); };
+  const setGoal = d => { D.goal = Math.min(120, Math.max(5, D.goal + d)); D.goalAt = Date.now(); save(); $('sgV').textContent = D.goal + ' د'; updateTimer(); };
   $('sgM').onclick = () => setGoal(-5); $('sgP').onclick = () => setGoal(5);
   $('spRand').onclick = () => {
     const pool = [];
@@ -183,7 +191,32 @@ function renderList() {
 function go(part, ti, qi) { leaveItem(); view = { part, ti, qi }; renderItem(); $('spscroll').scrollTop = 0; }
 
 /* ---------- practice ---------- */
-function mark(id, on) { if (on) D.done[id] = Date.now(); else delete D.done[id]; save(); }
+function mark(id, on) {
+  if (on) { D.done[id] = Date.now(); delete D.off[id]; } else { delete D.done[id]; D.off[id] = Date.now(); }
+  save();
+}
+
+/* ---------- sync with the account ---------- */
+function cloud() {
+  return { v: 1, done: D.done, off: D.off, goal: D.goal, goalAt: D.goalAt, days: Object.assign({}, D.others, { [D.dev]: D.days }) };
+}
+function merge(r) {
+  for (const id of new Set([...Object.keys(r.done || {}), ...Object.keys(r.off || {})])) {
+    const on = Math.max(D.done[id] || 0, (r.done || {})[id] || 0), off = Math.max(D.off[id] || 0, (r.off || {})[id] || 0);
+    if (on > off) { D.done[id] = on; delete D.off[id]; } else { D.off[id] = off; delete D.done[id]; }
+  }
+  if ((r.goalAt || 0) > D.goalAt || ((r.goalAt || 0) === D.goalAt && r.goal > D.goal && D.goalAt)) { D.goal = r.goal; D.goalAt = r.goalAt; }
+  for (const [dev, days] of Object.entries(r.days || {})) {
+    if (dev === D.dev) { for (const [k, v] of Object.entries(days)) if (D.days[k] === undefined) D.days[k] = v; }
+    else D.others[dev] = Object.assign({}, D.others[dev], days);
+  }
+  try { localStorage.setItem(LS, JSON.stringify(D)); } catch (e) {}
+  renderCard();
+  if ($('speak').hidden || STATUS !== 'ok') return;
+  updateTimer();
+  if (view) renderDone(TOPICS[view.part][view.ti].items[view.qi].id);
+  else { const y = $('spscroll').scrollTop; renderList(); $('spscroll').scrollTop = y; }
+}
 function renderItem() {
   const { part, ti, qi } = view, t = TOPICS[part][ti], it = t.items[qi];
   $('spTitle').textContent = 'الجزء ' + part;

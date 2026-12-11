@@ -6,6 +6,7 @@
 //   users/{uid}/reading/state        → { v, goal, goalAt, days:{date:secs}, books:{id:{...}}, prefs }
 //   library/_speaking/parts/{p1,p2,p3} → speaking questions (no header doc, so it never shows up as a book)
 //   library/_writing/parts/all        → { version, themes, days:[{n,ph,ty,th,p}] } essay topics for the year
+//   library/_progress/parts/{speak,write} → speaking and writing progress and drafts (see progress.js)
 // Firestore keeps a copy on the device (persistent cache), so books and progress work offline.
 import { firebaseConfig } from '../config.js';
 
@@ -20,7 +21,7 @@ export async function createStore() {
   } catch (e) {
     db = fb.initializeFirestore(app, {});
   }
-  let unsub = null;
+  let unsub = null; const watched = {};
   const stateRef = uid => fb.doc(db, 'users', uid, 'reading', 'state');
   const timeout = ms => new Promise((_, rej) => setTimeout(() => rej(new Error('timeout')), ms));
   const denied = e => e && /permission-denied|unauthenticated/.test(e.code || '');
@@ -38,7 +39,7 @@ export async function createStore() {
     onUser(cb) { return fb.onAuthStateChanged(auth, u => cb(u ? { uid: u.uid, email: u.email } : null)); },
     signIn: (e, p) => fb.signInWithEmailAndPassword(auth, e, p),
     resetPassword: e => fb.sendPasswordResetEmail(auth, e),
-    signOut() { if (unsub) { unsub(); unsub = null; } return fb.signOut(auth); },
+    signOut() { if (unsub) { unsub(); unsub = null; } Object.keys(watched).forEach(k => { watched[k](); delete watched[k]; }); return fb.signOut(auth); },
 
     async listBooks() {
       const s = await readDocs(fb.collection(db, 'library'), false);
@@ -95,6 +96,18 @@ export async function createStore() {
     },
     async importWriting(data) {
       await Promise.race([fb.setDoc(fb.doc(db, 'library', '_writing', 'parts', 'all'), { version: data.version || '', themes: data.themes || {}, days: data.days }), timeout(90000)]);
+    },
+
+    // speaking and writing progress, one document per section
+    watchProgress(name, cb) {
+      if (!auth.currentUser) return;
+      if (watched[name]) watched[name]();
+      watched[name] = fb.onSnapshot(fb.doc(db, 'library', '_progress', 'parts', name), { includeMetadataChanges: true },
+        snap => cb(snap.exists() ? snap.data() : null, snap.metadata.fromCache), () => {});
+    },
+    writeProgress(name, data) {
+      if (!auth.currentUser) return Promise.resolve();
+      return fb.setDoc(fb.doc(db, 'library', '_progress', 'parts', name), data);
     },
 
     watchState(cb) {
