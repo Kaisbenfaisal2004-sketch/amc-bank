@@ -131,7 +131,21 @@ export function renderCard() {
 function open() {
   if (STATUS !== 'ok') { H.toast(NOT_READY[STATUS], true); return; }
   $('speak').hidden = false; document.body.style.overflow = 'hidden';
-  view = null; renderList(); updateTimer(); askWake();
+  // straight back to the last question; the back arrow leads to the list of topics
+  const at = lastPlace();
+  if (at) { D.part = at[0]; go(...at); } else { view = null; renderList(); }
+  updateTimer(); askWake();
+}
+// the last question shown on any device; before that was recorded, the last one marked as practised
+function lastPlace() {
+  const done = Object.keys(D.done).sort((a, b) => D.done[b] - D.done[a])[0];
+  const id = (D.last && D.last.id) || done;
+  if (!id) return null;
+  for (const part of [1, 2, 3]) for (let ti = 0; ti < TOPICS[part].length; ti++) {
+    const qi = TOPICS[part][ti].items.findIndex(x => x.id === id);
+    if (qi >= 0) return [part, ti, qi];
+  }
+  return null;
 }
 function close() {
   leaveItem(); pauseTimer(); $('speak').hidden = true; document.body.style.overflow = '';
@@ -188,7 +202,10 @@ function renderList() {
     };
   });
 }
-function go(part, ti, qi) { leaveItem(); view = { part, ti, qi }; renderItem(); $('spscroll').scrollTop = 0; }
+function go(part, ti, qi) {
+  leaveItem(); view = { part, ti, qi }; renderItem(); $('spscroll').scrollTop = 0;
+  D.last = { id: TOPICS[part][ti].items[qi].id, at: Date.now() }; save(true);
+}
 
 /* ---------- practice ---------- */
 function mark(id, on) {
@@ -198,9 +215,10 @@ function mark(id, on) {
 
 /* ---------- sync with the account ---------- */
 function cloud() {
-  return { v: 1, done: D.done, off: D.off, goal: D.goal, goalAt: D.goalAt, days: Object.assign({}, D.others, { [D.dev]: D.days }) };
+  return { v: 1, last: D.last || null, done: D.done, off: D.off, goal: D.goal, goalAt: D.goalAt, days: Object.assign({}, D.others, { [D.dev]: D.days }) };
 }
 function merge(r) {
+  if (r.last && r.last.at > ((D.last && D.last.at) || 0)) D.last = r.last;
   for (const id of new Set([...Object.keys(r.done || {}), ...Object.keys(r.off || {})])) {
     const on = Math.max(D.done[id] || 0, (r.done || {})[id] || 0), off = Math.max(D.off[id] || 0, (r.off || {})[id] || 0);
     if (on > off) { D.done[id] = on; delete D.off[id]; } else { D.off[id] = off; delete D.done[id]; }
