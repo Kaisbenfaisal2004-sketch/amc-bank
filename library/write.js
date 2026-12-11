@@ -4,6 +4,7 @@
 // Drafts and progress are kept on the device and synced through the account (progress.js).
 
 import { register } from './progress.js';
+import { drawGoal, allDays, dur } from './goalcard.js';
 
 const LS = 'kais_write_v1';
 const $ = id => document.getElementById(id);
@@ -33,6 +34,12 @@ D.off = D.off || {}; D.draftAt = D.draftAt || {}; D.usedAt = D.usedAt || {};
 Object.keys(D.drafts).forEach(i => { D.draftAt[i] = D.draftAt[i] || 1; });
 Object.keys(D.used).forEach(i => { D.usedAt[i] = D.usedAt[i] || 1; });
 if (!D.minsAt) D.minsAt = D.mins === 20 ? 0 : 1;
+// days = seconds written on this device; others = the same for every other device, from the account
+D.days = D.days || {}; D.others = D.others || {};
+D.dev = D.dev || Math.random().toString(36).slice(2, 10);
+const dayKey = (d = new Date()) => d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0');
+// no touch or typing for this long stops the timer, and part of that time is taken back
+const IDLE_MS = 4 * 60 * 1000, IDLE_REFUND = 150;
 let saveT = 0, changed = () => {};
 const save = now => { changed(); const w = () => { try { localStorage.setItem(LS, JSON.stringify(D)); } catch (e) {} }; clearTimeout(saveT); if (now) w(); else saveT = setTimeout(w, 600); };
 
@@ -51,39 +58,48 @@ export function setWriteData(d, why) {
 }
 
 /* ---------- timer: counts down from the set minutes, per topic ---------- */
-const T = { on: false, last: Date.now(), rang: {} };
+const T = { on: false, last: Date.now(), lastAct: Date.now(), rang: {} };
 // today's topic = the first one not finished yet
 const nextDay = () => { const k = DAYS.findIndex((_, i) => !D.done[i]); return k < 0 ? DAYS.length - 1 : k; };
 const left = i => D.mins * 60 - (D.used[i] || 0);
 function tick() {
   const now = Date.now(), dt = Math.min(5, (now - T.last) / 1000); T.last = now;
   if (view == null || $('write').hidden || document.hidden || !T.on) return;
-  D.used[view] = (D.used[view] || 0) + dt; D.usedAt[view] = Date.now(); save();
-  if (left(view) <= 0 && !T.rang[view]) { T.rang[view] = 1; T.on = false; H.chime(); H.toast('انتهت ' + D.mins + ' دقيقة. أكمل جملتك الأخيرة، ثم انسخ ما كتبت.'); save(true); }
+  const k = dayKey();
+  if (now - T.lastAct > IDLE_MS) {
+    T.on = false; D.days[k] = Math.max(0, (D.days[k] || 0) - IDLE_REFUND); D.used[view] = Math.max(0, (D.used[view] || 0) - IDLE_REFUND); D.usedAt[view] = now;
+    save(true); updateTimer(); H.toast('أوقفت المؤقت لأنك لم تكتب منذ 4 دقائق.'); return;
+  }
+  D.days[k] = (D.days[k] || 0) + dt;
+  D.used[view] = (D.used[view] || 0) + dt; D.usedAt[view] = now; save();
+  if (left(view) <= 0 && !T.rang[view]) { T.rang[view] = 1; H.chime(); H.toast('انتهت ' + D.mins + ' دقيقة. أكمل جملتك الأخيرة، ثم أوقف المؤقت.'); save(true); }
   updateTimer();
 }
 setInterval(tick, 1000);
 function updateTimer() {
   if (view == null || !$('wTime')) return;
   const l = left(view), tot = D.mins * 60, over = l <= 0;
-  $('wTime').textContent = over ? '0:00' : mmss(l);
+  $('wTime').textContent = over ? (T.on ? '+' + mmss(-l) : '0:00') : mmss(l);
   $('wPr').style.strokeDashoffset = (326.7 * Math.min(1, Math.max(0, (tot - l) / tot))).toFixed(1);
   $('wRing').classList.toggle('over', over);
-  $('wSub').textContent = over ? 'انتهى الوقت' : T.on ? 'الوقت المتبقي' : (D.used[view] ? 'متوقف' : 'اضغط «ابدأ» ثم اكتب');
+  $('wTot').textContent = 'كتبت اليوم ' + dur(allDays(D.days, D.others)[dayKey()] || 0) + ' · الإجمالي ' + dur(Object.values(allDays(D.days, D.others)).reduce((a, b) => a + b, 0));
+  $('wSub').textContent = over ? (T.on ? 'وقت إضافي' : 'انتهى الوقت') : T.on ? 'الوقت المتبقي' : (D.used[view] ? 'متوقف' : 'اضغط «ابدأ» ثم اكتب');
   const b = $('wGo');
-  b.textContent = over ? 'أعد المؤقت' : T.on ? 'إيقاف مؤقت' : D.used[view] ? 'تابع' : 'ابدأ ' + D.mins + ' دقيقة';
+  b.textContent = T.on ? 'إيقاف مؤقت' : over ? 'أعد المؤقت' : D.used[view] ? 'تابع' : 'ابدأ ' + D.mins + ' دقيقة';
   b.classList.toggle('ghost', T.on);
 }
 
 /* ---------- open / close ---------- */
 export function initWrite(helpers) {
   changed = register('write', { cloud, merge });
+  ['pointerdown', 'keydown', 'input', 'touchstart'].forEach(ev => $('write').addEventListener(ev, () => { T.lastAct = Date.now(); }, { passive: true }));
+  $('wrscroll').addEventListener('scroll', () => { T.lastAct = Date.now(); }, { passive: true });
   H = Object.assign(H, helpers || {});
   $('wrOpen').addEventListener('click', () => open(nextDay()));
   $('wrBack').addEventListener('click', back);
   $('wrList').addEventListener('click', () => { leaveDay(); view = null; renderList(); });
   document.addEventListener('keydown', e => { if (e.key === 'Escape' && !$('write').hidden) back(); });
-  document.addEventListener('visibilitychange', () => { T.last = Date.now(); if (document.hidden) save(true); else { renderCard(); if (!$('write').hidden) askWake(); } });
+  document.addEventListener('visibilitychange', () => { T.last = T.lastAct = Date.now(); if (document.hidden) save(true); else { renderCard(); if (!$('write').hidden) askWake(); } });
   window.addEventListener('pagehide', () => save(true));
   renderCard();
 }
@@ -94,6 +110,7 @@ const NOT_READY = {
   error: 'تعذّر تحميل المواضيع. افتح التطبيق وأنت متصل بالإنترنت مرة واحدة.',
 };
 export function renderCard() {
+  drawGoal($('wrGoal'), { days: allDays(D.days, D.others), goal: D.mins, what: 'كتابة', hint: 'افتح موضوع اليوم واضغط «ابدأ».' });
   if (STATUS !== 'ok') { $('wrCount').textContent = ''; $('wrTitle').textContent = 'تدرّب على كتابة المقالات'; $('wrSub').textContent = NOT_READY[STATUS]; $('wrBar').style.width = '0%'; return; }
   const n = Object.keys(D.done).length, k = nextDay(), d = DAYS[k];
   $('wrCount').textContent = n + ' من ' + DAYS.length;
@@ -124,7 +141,7 @@ function renderDay(i) {
     '<div class="card wr-task ltr">' + esc(d.p) + '</div>' +
     '<details class="wr-how"><summary>كيف أكتب هذا النوع؟</summary><p>' + ty[1] + '</p><p>في الامتحان الحقيقي عندك 40 دقيقة و250 كلمة على الأقل. في ' + D.mins + ' دقيقة اجعل هدفك 150 كلمة أولًا، ثم زِد مع الأيام.</p></details>' +
     '<div class="card wr-timer"><div class="sp-ring" id="wRing"><svg viewBox="0 0 120 120"><circle class="tr" cx="60" cy="60" r="52" fill="none" stroke-width="10"/><circle class="pr" id="wPr" cx="60" cy="60" r="52" fill="none" stroke-width="10" stroke-linecap="round" stroke-dasharray="326.7" stroke-dashoffset="0"/></svg><div class="lbl"><b class="num" id="wTime"></b><span id="wSub"></span></div></div>' +
-    '<button class="btn wide" id="wGo"></button></div>' +
+    '<button class="btn wide" id="wGo"></button><div class="wr-tot num" id="wTot"></div></div>' +
     '<textarea id="wText" class="wr-text ltr" dir="ltr" spellcheck="false" autocorrect="off" autocomplete="off" autocapitalize="sentences" placeholder="Write your essay here…"></textarea>' +
     '<div class="wr-count"><span id="wWords" class="num"></span></div>' +
     '<div class="wr-copy"><button class="btn" id="wCopy">انسخ ما كتبت</button><button class="btn ghost" id="wCopyT">انسخ مع الموضوع</button></div>' +
@@ -138,8 +155,8 @@ function renderDay(i) {
   ta.addEventListener('wr-sync', () => { count(); fit(); });
   ta.addEventListener('input', () => { if (ta.value) D.drafts[i] = ta.value; else delete D.drafts[i]; D.draftAt[i] = Date.now(); save(); count(); fit(); });
   $('wGo').onclick = () => {
-    if (left(i) <= 0) { D.used[i] = 0; D.usedAt[i] = Date.now(); delete T.rang[i]; T.on = true; }
-    else T.on = !T.on;
+    if (T.on) T.on = false;
+    else { if (left(i) <= 0) { D.used[i] = 0; D.usedAt[i] = Date.now(); delete T.rang[i]; } T.on = true; T.lastAct = Date.now(); }
     T.last = Date.now(); save(true); updateTimer(); if (T.on) ta.focus();
   };
   $('wCopy').onclick = () => copy(ta.value, 'نُسخ ما كتبته. الصقه في تطبيق التصحيح.');
@@ -168,7 +185,7 @@ async function copy(text, ok) {
 
 /* ---------- sync with the account ---------- */
 function cloud() {
-  return { v: 1, done: D.done, off: D.off, drafts: D.drafts, draftAt: D.draftAt, used: D.used, usedAt: D.usedAt, mins: D.mins, minsAt: D.minsAt };
+  return { v: 1, done: D.done, off: D.off, drafts: D.drafts, draftAt: D.draftAt, used: D.used, usedAt: D.usedAt, mins: D.mins, minsAt: D.minsAt, days: Object.assign({}, D.others, { [D.dev]: D.days }) };
 }
 function merge(r) {
   for (const i of new Set([...Object.keys(r.done || {}), ...Object.keys(r.off || {})])) {
@@ -189,6 +206,10 @@ function merge(r) {
   }
   for (const [i, at] of Object.entries(r.usedAt || {})) if (at > (D.usedAt[i] || 0) || (at === 1 && D.usedAt[i] === 1 && (r.used || {})[i] > D.used[i])) { D.used[i] = (r.used || {})[i] || 0; D.usedAt[i] = at; }
   if ((r.minsAt || 0) > D.minsAt || ((r.minsAt || 0) === D.minsAt && r.mins > D.mins && D.minsAt)) { D.mins = r.mins; D.minsAt = r.minsAt; }
+  for (const [dev, days] of Object.entries(r.days || {})) {
+    if (dev === D.dev) { for (const [k, v] of Object.entries(days)) if (D.days[k] === undefined) D.days[k] = v; }
+    else D.others[dev] = Object.assign({}, D.others[dev], days);
+  }
   try { localStorage.setItem(LS, JSON.stringify(D)); } catch (e) {}
   renderCard();
   if ($('write').hidden || STATUS !== 'ok') return;
@@ -212,7 +233,7 @@ function renderList() {
   });
   h += '</div>';
   $('wrbody').innerHTML = h;
-  const setM = x => { D.mins = Math.min(60, Math.max(5, D.mins + x)); D.minsAt = Date.now(); save(); $('wmV').textContent = D.mins + ' د'; };
+  const setM = x => { D.mins = Math.min(60, Math.max(5, D.mins + x)); D.minsAt = Date.now(); save(); $('wmV').textContent = D.mins + ' د'; renderCard(); };
   $('wmM').onclick = () => setM(-5); $('wmP').onclick = () => setM(5);
   $('wrbody').querySelectorAll('.wr-row').forEach(b => { b.onclick = () => go(+b.dataset.i); });
   const cur = $('wrbody').querySelector('.wr-row.cur');

@@ -2,6 +2,7 @@
 // on-device cache) and synced to the owner's Firebase account whenever the internet is available.
 import { createStore } from './store.js';
 import { initSpeak, setSpeakData } from './speak.js';
+import { drawGoal } from './goalcard.js';
 import { initWrite, setWriteData } from './write.js';
 import { startSync, stopSync, flushSync } from './progress.js';
 
@@ -10,7 +11,6 @@ const $ = id => document.getElementById(id);
 const pad = n => String(n).padStart(2, '0');
 const dayKey = (d = new Date()) => d.getFullYear() + '-' + pad(d.getMonth() + 1) + '-' + pad(d.getDate());
 const esc = s => String(s == null ? '' : s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
-const AR_DAYS = ['أحد', 'إثنين', 'ثلاثاء', 'أربعاء', 'خميس', 'جمعة', 'سبت'];
 const ICON_PAUSE = '<svg viewBox="0 0 14 14" fill="currentColor"><rect x="2" y="1" width="3.5" height="12" rx="1"/><rect x="8.5" y="1" width="3.5" height="12" rx="1"/></svg>';
 const ICON_PLAY = '<svg viewBox="0 0 14 14" fill="currentColor"><path d="M3 1.5v11l9.5-5.5z"/></svg>';
 const LS_STATE = 'kais_library_v1', LS_LIB = 'kais_library_list', LS_VER = 'kais_library_cached';
@@ -177,31 +177,8 @@ async function getBook(id) {
 /* ---------- home ---------- */
 const fmtMin = s => Math.floor(s / 60);
 function fmtTotal(s) { const m = Math.round(s / 60); return m < 60 ? m + ' د' : (Math.floor(m / 60) + ' س' + (m % 60 ? ' ' + (m % 60) + ' د' : '')); }
-function streak() {
-  const goal = S.goal * 60; let n = 0; const d = new Date();
-  if ((S.days[dayKey(d)] || 0) < goal) d.setDate(d.getDate() - 1);
-  while ((S.days[dayKey(d)] || 0) >= goal) { n++; d.setDate(d.getDate() - 1); }
-  return n;
-}
 function renderGoal() {
-  const secs = S.days[dayKey()] || 0, goal = S.goal * 60, frac = Math.min(1, secs / goal), done = secs >= goal;
-  $('ringPr').style.strokeDashoffset = (326.7 * (1 - frac)).toFixed(1);
-  $('ring').classList.toggle('done', done);
-  $('ringMin').textContent = fmtMin(secs);
-  $('ringOf').textContent = 'من ' + S.goal + ' دقيقة';
-  const left = Math.max(0, Math.ceil((goal - secs) / 60));
-  $('gH').textContent = done ? 'أتممت هدف اليوم' : secs > 0 ? 'باقي ' + left + ' دقيقة لهدف اليوم' : 'هدف اليوم: ' + S.goal + ' دقيقة قراءة';
-  $('gS').textContent = done ? 'أحسنت. كل دقيقة إضافية تُحسب لك أيضًا.' : 'افتح رواية واضغط زر المؤقت لتبدأ.';
-  const st = streak();
-  $('streak').textContent = st ? 'سلسلة الأيام: ' + st + (st === 1 ? ' يوم' : st <= 10 ? ' أيام' : ' يومًا') : 'ابدأ سلسلة أيامك اليوم';
-  const wk = $('week'); wk.innerHTML = '';
-  const vals = Array.from({ length: 7 }, (_, i) => { const d = new Date(); d.setDate(d.getDate() - 6 + i); return [d, S.days[dayKey(d)] || 0]; });
-  const max = Math.max(goal, ...vals.map(v => v[1]));
-  vals.forEach(([d, s], i) => {
-    const el = document.createElement('div'); el.className = 'wd' + (i === 6 ? ' today' : '');
-    el.innerHTML = '<div class="bar" style="--gl:' + (goal / max * 100).toFixed(1) + '"><u class="' + (s >= goal ? 'ok' : '') + '" style="height:' + (s / max * 100).toFixed(1) + '%"></u></div><small>' + (i === 6 ? 'اليوم' : AR_DAYS[d.getDay()]) + '</small>';
-    el.title = fmtMin(s) + ' دقيقة'; wk.appendChild(el);
-  });
+  drawGoal($('readGoal'), { days: S.days, goal: S.goal, what: 'قراءة', hint: 'افتح رواية واضغط زر المؤقت لتبدأ.' });
   $('gVal').textContent = S.goal + ' د';
 }
 const pctOf = id => Math.round((S.books[id] && S.books[id].pct || 0) * 100);

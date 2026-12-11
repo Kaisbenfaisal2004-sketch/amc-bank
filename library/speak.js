@@ -3,6 +3,7 @@
 // Progress and speaking time are kept on the device and synced through the account (progress.js).
 
 import { register } from './progress.js';
+import { drawGoal, allDays } from './goalcard.js';
 
 const LS = 'kais_speak_v1';
 const $ = id => document.getElementById(id);
@@ -120,13 +121,12 @@ const NOT_READY = {
   error: 'تعذّر تحميل الأسئلة. افتح التطبيق وأنت متصل بالإنترنت مرة واحدة.',
 };
 export function renderCard() {
+  drawGoal($('spkGoal'), { days: allDays(D.days, D.others), goal: D.goal, what: 'محادثة', hint: 'اضغط زر المؤقت حين تبدأ الكلام.' });
   if (STATUS !== 'ok') { $('spkCount').textContent = ''; $('spkSub').textContent = NOT_READY[STATUS]; $('spkBar').style.width = '0%'; return; }
   const n = ALL_IDS.filter(id => D.done[id]).length, tot = ALL_IDS.length;
-  const m = Math.floor(today() / 60), goal = D.goal, frac = Math.min(1, today() / (goal * 60));
   $('spkCount').textContent = n ? 'تدرّبت على ' + n + ' من ' + tot : tot + ' سؤالًا';
-  $('spkSub').textContent = frac >= 1 ? 'أتممت هدف اليوم: ' + m + ' دقيقة محادثة.' : 'اليوم: ' + m + ' من ' + goal + ' دقيقة محادثة.';
-  $('spkBar').style.width = (frac * 100).toFixed(1) + '%';
-  $('spkBar').classList.toggle('ok', frac >= 1);
+  $('spkSub').textContent = 'اختر جزءًا وموضوعًا، وأجب بصوت مسموع.';
+  $('spkBar').style.width = (n / tot * 100).toFixed(1) + '%';
 }
 function open() {
   if (STATUS !== 'ok') { H.toast(NOT_READY[STATUS], true); return; }
@@ -171,7 +171,7 @@ function renderList() {
   $('spbody').innerHTML = h;
   $('spscroll').scrollTop = 0;
   $('spParts').onclick = e => { const b = e.target.closest('button'); if (!b) return; D.part = +b.dataset.p; save(); renderList(); };
-  const setGoal = d => { D.goal = Math.min(120, Math.max(5, D.goal + d)); D.goalAt = Date.now(); save(); $('sgV').textContent = D.goal + ' د'; updateTimer(); };
+  const setGoal = d => { D.goal = Math.min(120, Math.max(5, D.goal + d)); D.goalAt = Date.now(); save(); $('sgV').textContent = D.goal + ' د'; updateTimer(); renderCard(); };
   $('sgM').onclick = () => setGoal(-5); $('sgP').onclick = () => setGoal(5);
   $('spRand').onclick = () => {
     const pool = [];

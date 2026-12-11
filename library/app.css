@@ -74,6 +74,12 @@ button:focus-visible,a:focus-visible,input:focus-visible{outline:2px solid var(-
 .wd .bar::after{content:"";position:absolute;left:0;right:0;bottom:calc(var(--gl,0) * 1%);border-top:1px dashed var(--muted);opacity:.5}
 .wd small{font-size:.7rem;color:var(--muted)}
 .wd.today small{color:var(--fg);font-weight:600}
+.gtot{grid-column:1/-1;display:flex;align-items:baseline;gap:8px;border-top:1px solid var(--line);padding-top:12px;margin-top:-4px}
+.gtot span{color:var(--muted);font-size:.88rem}
+.gtot b{font-size:1.25rem}
+.gtot small{margin-inline-start:auto;color:var(--muted);font-size:.8rem}
+#spkWrap>.goal,#wrWrap>.goal{margin-bottom:10px}
+.wr-tot{color:var(--muted);font-size:.85rem;text-align:center}
 
 .sec-h{display:flex;justify-content:space-between;align-items:baseline;margin-bottom:10px}
 .sec-h h2{font-size:1.05rem;margin:0;font-weight:600}
