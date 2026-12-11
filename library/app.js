@@ -97,6 +97,7 @@ function showSignedOut(msg) {
   user = null; LIB = null; setSpeakData(null, 'out'); setWriteData(null, 'out');
   $('signin').hidden = false; $('accIn').hidden = true; setSync('local');
   $('contWrap').hidden = true;
+  shelfLevel = null; shelfHead('الروايات', '', false); $('shelf').classList.remove('levels');
   $('shelf').innerHTML = '<div class="empty">' + esc(msg || 'سجّل الدخول لتظهر رواياتك.') + '</div>';
   $('libCount').textContent = '';
 }
@@ -202,24 +203,54 @@ function renderGoal() {
   $('gVal').textContent = S.goal + ' د';
 }
 const pctOf = id => Math.round((S.books[id] && S.books[id].pct || 0) * 100);
+
+/* the shelf: one box per level; tapping a box lists that level's novels */
+let shelfLevel = null;          // null = the level boxes
+const AR_ORD = ['', 'الأول', 'الثاني', 'الثالث', 'الرابع', 'الخامس', 'السادس'];
+const levelNum = b => +((/\d+/.exec(b.level || '') || [0])[0]);
+const levelName = n => n ? 'المستوى ' + (AR_ORD[n] || n) : 'روايات أخرى';
+const countAr = n => n === 0 ? 'لا روايات' : n === 1 ? 'رواية واحدة' : n === 2 ? 'روايتان' : n <= 10 ? n + ' روايات' : n + ' رواية';
+function shelfHead(title, count, back) {
+  $('shelfTitle').textContent = title; $('libCount').textContent = count; $('shelfBack').hidden = !back;
+}
+function renderShelf() {
+  const shelf = $('shelf'); shelf.innerHTML = '';
+  const levels = [...new Set(LIB.map(levelNum))].sort((a, b) => (a || 99) - (b || 99));
+  if (shelfLevel !== null && !levels.includes(shelfLevel)) shelfLevel = null;
+  shelf.classList.toggle('levels', !!LIB.length && shelfLevel === null);
+  if (shelfLevel === null) {
+    shelfHead('الروايات', LIB.length ? countAr(LIB.length) : '', false);
+    if (!LIB.length) shelf.innerHTML = '<div class="empty">لا توجد روايات بعد. أضف رواية من «إضافة رواية» في الأسفل.</div>';
+    for (const n of levels) {
+      const list = LIB.filter(b => levelNum(b) === n), done = list.filter(b => S.books[b.id] && S.books[b.id].finished).length;
+      const el = document.createElement('button'); el.className = 'lvl card';
+      el.innerHTML = '<span class="covers">' + list.filter(b => b.cover).slice(0, 3).map(b => '<img src="' + b.cover + '" alt="">').join('') + '</span>' +
+        '<b>' + levelName(n) + '</b><span class="meta">' + countAr(list.length) + (done ? ' · أنهيت ' + done : '') + '</span>';
+      el.addEventListener('click', () => { shelfLevel = n; renderShelf(); $('shelfWrap').scrollIntoView(); });
+      shelf.appendChild(el);
+    }
+    return;
+  }
+  const list = LIB.filter(b => levelNum(b) === shelfLevel);
+  shelfHead(levelName(shelfLevel), countAr(list.length), true);
+  for (const b of list) {
+    const st = S.books[b.id], p = pctOf(b.id);
+    const chip = st && st.finished ? '<span class="chip done">أنهيتها</span>' : st && st.last ? '<span class="chip num">' + p + '%</span>' : '<span class="chip">جديدة</span>';
+    const el = document.createElement('button'); el.className = 'bk';
+    el.innerHTML = '<div class="cv">' + (b.cover ? '<img src="' + b.cover + '" alt="">' : '') + chip + '</div>' +
+      '<div class="bt ltr">' + esc(b.title) + '</div><div class="meta">' + b.chapters.length + ' فصول · ' + Math.round(b.words / 150) + ' د تقريبًا</div>' +
+      (st && st.last && !st.finished ? '<div class="pbar"><u style="width:' + p + '%"></u></div>' : '');
+    el.addEventListener('click', () => openBook(b.id)); shelf.appendChild(el);
+  }
+}
+$('shelfBack').addEventListener('click', () => { shelfLevel = null; renderShelf(); $('shelfWrap').scrollIntoView(); });
 function renderHome() {
   renderGoal();
   $('stTime').textContent = fmtTotal(Object.values(S.days).reduce((a, b) => a + b, 0));
   $('stDays').textContent = Object.values(S.days).filter(v => v >= 60).length;
   $('stDone').textContent = Object.values(S.books).filter(b => b.finished).length;
   if (!LIB) return;
-  $('libCount').textContent = LIB.length ? LIB.length + (LIB.length === 1 ? ' رواية' : LIB.length <= 10 ? ' روايات' : ' رواية') : '';
-  const shelf = $('shelf'); shelf.innerHTML = '';
-  if (!LIB.length) shelf.innerHTML = '<div class="empty">لا توجد روايات بعد. أضف رواية من «إضافة رواية» في الأسفل.</div>';
-  for (const b of LIB) {
-    const st = S.books[b.id], p = pctOf(b.id);
-    const chip = st && st.finished ? '<span class="chip done">أنهيتها</span>' : st && st.last ? '<span class="chip num">' + p + '%</span>' : '<span class="chip">جديدة</span>';
-    const el = document.createElement('button'); el.className = 'bk';
-    el.innerHTML = '<div class="cv">' + (b.cover ? '<img src="' + b.cover + '" alt="">' : '') + chip + '</div>' +
-      '<div class="bt ltr">' + esc(b.title) + '</div><div class="meta">' + esc(b.level || '') + ' · ' + b.chapters.length + ' فصول · ' + Math.round(b.words / 150) + ' د تقريبًا</div>' +
-      (st && st.last && !st.finished ? '<div class="pbar"><u style="width:' + p + '%"></u></div>' : '');
-    el.addEventListener('click', () => openBook(b.id)); shelf.appendChild(el);
-  }
+  renderShelf();
   const recent = LIB.filter(b => S.books[b.id] && S.books[b.id].last && !S.books[b.id].finished).sort((a, b) => S.books[b.id].last - S.books[a.id].last)[0];
   $('contWrap').hidden = !recent;
   if (recent) {

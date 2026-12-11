@@ -90,6 +90,17 @@ button:focus-visible,a:focus-visible,input:focus-visible{outline:2px solid var(-
 .btn.ghost{background:var(--sunk);color:var(--fg)}
 
 .shelf{display:grid;grid-template-columns:repeat(auto-fill,minmax(140px,1fr));gap:16px}
+.shelf.levels{grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}
+.lvl{display:flex;flex-direction:column;align-items:center;gap:6px;padding:16px 10px;text-align:center;min-width:0}
+.lvl .covers{display:flex;justify-content:center;direction:ltr;height:84px;margin-bottom:6px}
+.lvl .covers img{width:56px;height:84px;object-fit:cover;border-radius:5px;box-shadow:0 2px 8px -2px rgb(0 0 0 / .35)}
+.lvl .covers img+img{margin-left:-22px}
+.lvl b{font-size:1.02rem}
+.lvl .meta{font-size:.8rem;color:var(--muted)}
+#shelfWrap{scroll-margin-top:calc(env(safe-area-inset-top,0px) + 12px)}
+#shelfWrap .sec-h span{margin-inline-start:auto;margin-inline-end:10px}
+.shelf-back{color:var(--accent);font-weight:600;font-size:.88rem;padding:6px 0}
+.shelf-back[hidden]{display:none}
 .bk{display:flex;flex-direction:column;gap:8px;text-align:start;min-width:0}
 .bk .cv{position:relative;aspect-ratio:2/3;border-radius:8px;overflow:hidden;background:var(--sunk);box-shadow:0 1px 2px rgb(0 0 0 / .08),0 6px 18px -8px rgb(0 0 0 / .25)}
 .bk .cv img{width:100%;height:100%;object-fit:cover;display:block}
