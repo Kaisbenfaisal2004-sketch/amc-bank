@@ -76,8 +76,50 @@ function tick() {
   updateTimer();
 }
 setInterval(tick, 1000);
+/* ---------- keep the line being typed on screen ---------- */
+// the writing screen takes only the space above the phone keyboard
+function fitScreen() {
+  const el = $('write'), vv = window.visualViewport;
+  if (!vv || el.hidden) return;
+  const covered = window.innerHeight - vv.height > 80 && vv.scale < 1.05;
+  el.style.top = covered ? vv.offsetTop + 'px' : '';
+  el.style.height = covered ? vv.height + 'px' : '';
+  el.style.bottom = covered ? 'auto' : '';
+}
+// where the cursor is inside the text box: measured with an invisible copy of the text up to it
+function caretTop(ta) {
+  const m = document.createElement('div'), cs = getComputedStyle(ta);
+  ['fontFamily', 'fontSize', 'fontWeight', 'fontStyle', 'letterSpacing', 'lineHeight', 'paddingTop', 'paddingRight', 'paddingBottom', 'paddingLeft', 'borderTopWidth', 'borderRightWidth', 'borderBottomWidth', 'borderLeftWidth', 'borderStyle', 'textAlign', 'direction'].forEach(k => { m.style[k] = cs[k]; });
+  Object.assign(m.style, { position: 'absolute', visibility: 'hidden', top: '0', left: '0', boxSizing: 'border-box', width: ta.offsetWidth + 'px', whiteSpace: 'pre-wrap', overflowWrap: 'break-word' });
+  m.textContent = ta.value.slice(0, ta.selectionEnd);
+  const mark = document.createElement('span'); mark.textContent = '\u200b'; m.appendChild(mark);
+  document.body.appendChild(m); const y = mark.offsetTop, h = mark.offsetHeight; m.remove();
+  return [y, h];
+}
+function showCaret() {
+  const ta = $('wText'), sc = $('wrscroll');
+  if (!ta || document.activeElement !== ta || ta.selectionStart !== ta.selectionEnd) return;
+  const [y, h] = caretTop(ta), line = ta.getBoundingClientRect().top + y, box = sc.getBoundingClientRect();
+  const from = box.top + 64, to = box.bottom - 24;          // 64: room for the small timer
+  if (line + h > to) sc.scrollTop += line + h - to;
+  else if (line < from) sc.scrollTop -= from - line;
+}
+
+// a small copy of the timer that stays on screen when the big one is scrolled away (e.g. while typing)
+const ICON_PAUSE = '<svg viewBox="0 0 14 14" fill="currentColor"><rect x="2" y="1" width="3.5" height="12" rx="1"/><rect x="8.5" y="1" width="3.5" height="12" rx="1"/></svg>';
+const ICON_PLAY = '<svg viewBox="0 0 14 14" fill="currentColor"><path d="M3 1.5v11l9.5-5.5z"/></svg>';
+function placePill() {
+  const pill = $('wPill'), ring = $('wRing');
+  if (view == null || $('write').hidden || !ring) { pill.hidden = true; return; }
+  // the part of the screen that can really be seen: a phone keyboard pushes and shrinks it
+  const vv = window.visualViewport, top = vv ? vv.offsetTop : 0, bottom = top + (vv ? vv.height : window.innerHeight);
+  const bar = $('write').querySelector('.rbar').getBoundingClientRect().bottom, from = Math.max(top, bar);
+  const r = ring.getBoundingClientRect(), mid = r.top + r.height / 2;
+  pill.hidden = mid > from && mid < bottom;
+  pill.style.top = (from + 8) + 'px';
+}
 function updateTimer() {
-  if (view == null || !$('wTime')) return;
+  if (view == null || !$('wTime')) { placePill(); return; }
   const l = left(view), tot = D.mins * 60, over = l <= 0;
   $('wTime').textContent = over ? (T.on ? '+' + mmss(-l) : '0:00') : mmss(l);
   $('wPr').style.strokeDashoffset = (326.7 * Math.min(1, Math.max(0, (tot - l) / tot))).toFixed(1);
@@ -87,11 +129,25 @@ function updateTimer() {
   const b = $('wGo');
   b.textContent = T.on ? 'إيقاف مؤقت' : over ? 'أعد المؤقت' : D.used[view] ? 'تابع' : 'ابدأ ' + D.mins + ' دقيقة';
   b.classList.toggle('ghost', T.on);
+  $('wpTime').textContent = $('wTime').textContent;
+  $('wpPr').style.strokeDashoffset = (94.25 * (1 - Math.min(1, Math.max(0, (tot - l) / tot)))).toFixed(2);
+  $('wPill').classList.toggle('done', over);
+  $('wPill').classList.toggle('paused', !T.on);
+  $('wpPP').innerHTML = T.on ? ICON_PAUSE : ICON_PLAY;
+  $('wpPP').setAttribute('aria-label', T.on ? 'أوقف المؤقت' : 'شغّل المؤقت');
+  placePill();
 }
 
 /* ---------- open / close ---------- */
 export function initWrite(helpers) {
   changed = register('write', { cloud, merge });
+  $('wpPP').addEventListener('pointerdown', e => e.preventDefault());      // keeps the keyboard open
+  $('wpPP').addEventListener('click', () => { const b = $('wGo'); if (b) b.click(); });
+  $('wrscroll').addEventListener('scroll', placePill, { passive: true });
+  if (window.visualViewport) {
+    window.visualViewport.addEventListener('resize', () => { fitScreen(); showCaret(); placePill(); });
+    window.visualViewport.addEventListener('scroll', () => { fitScreen(); placePill(); });
+  }
   ['pointerdown', 'keydown', 'input', 'touchstart'].forEach(ev => $('write').addEventListener(ev, () => { T.lastAct = Date.now(); }, { passive: true }));
   $('wrscroll').addEventListener('scroll', () => { T.lastAct = Date.now(); }, { passive: true });
   H = Object.assign(H, helpers || {});
@@ -121,10 +177,11 @@ export function renderCard() {
 function open(i) {
   if (STATUS !== 'ok') { H.toast(NOT_READY[STATUS], true); return; }
   $('write').hidden = false; document.body.style.overflow = 'hidden';
+  fitScreen();
   renderDay(i); askWake();
 }
 function close() {
-  leaveDay(); view = null; $('write').hidden = true; document.body.style.overflow = '';
+  leaveDay(); view = null; $('wPill').hidden = true; $('write').hidden = true; $('write').removeAttribute('style'); document.body.style.overflow = '';
   releaseWake(); save(true); renderCard();
 }
 function back() { if (view == null) { renderDay(nextDay()); return; } close(); }
@@ -150,14 +207,16 @@ function renderDay(i) {
   const ta = $('wText');
   ta.value = D.drafts[i] || '';
   const count = () => { const n = words(ta.value); $('wWords').textContent = n + (n === 1 ? ' كلمة' : ' كلمة') + (n >= 250 ? ' · وصلت إلى طول الامتحان' : n >= 150 ? ' · تجاوزت 150' : ''); };
-  const fit = () => { ta.style.height = 'auto'; ta.style.height = Math.max(ta.scrollHeight, 260) + 'px'; };
+  // measuring needs the box to shrink for a moment, so the screen's place is put back after it
+  const fit = () => { const sc = $('wrscroll'), y = sc.scrollTop; ta.style.height = 'auto'; ta.style.height = Math.max(ta.scrollHeight + 2, 260) + 'px'; sc.scrollTop = y; };
   count(); requestAnimationFrame(fit);
   ta.addEventListener('wr-sync', () => { count(); fit(); });
-  ta.addEventListener('input', () => { if (ta.value) D.drafts[i] = ta.value; else delete D.drafts[i]; D.draftAt[i] = Date.now(); save(); count(); fit(); });
+  ta.addEventListener('input', () => { if (ta.value) D.drafts[i] = ta.value; else delete D.drafts[i]; D.draftAt[i] = Date.now(); save(); count(); fit(); showCaret(); });
+  ['focus', 'click', 'keyup'].forEach(ev => ta.addEventListener(ev, () => setTimeout(showCaret, ev === 'focus' ? 350 : 0)));
   $('wGo').onclick = () => {
     if (T.on) T.on = false;
     else { if (left(i) <= 0) { D.used[i] = 0; D.usedAt[i] = Date.now(); delete T.rang[i]; } T.on = true; T.lastAct = Date.now(); }
-    T.last = Date.now(); save(true); updateTimer(); if (T.on) ta.focus();
+    T.last = Date.now(); save(true); updateTimer(); if (T.on) ta.focus({ preventScroll: document.activeElement === ta });
   };
   $('wCopy').onclick = () => copy(ta.value, 'نُسخ ما كتبته. الصقه في تطبيق التصحيح.');
   $('wCopyT').onclick = () => copy('Task: ' + d.p + '\n\nMy essay:\n' + ta.value, 'نُسخ الموضوع مع مقالتك. الصقهما في تطبيق التصحيح.');
@@ -169,8 +228,8 @@ function renderDay(i) {
   const prev = $('wPrev'), next = $('wNext');
   if (prev) prev.onclick = () => go(i - 1);
   if (next) next.onclick = () => go(i + 1);
-  updateTimer();
   $('wrscroll').scrollTop = 0;
+  updateTimer();
 }
 function go(i) { renderDay(i); }
 async function copy(text, ok) {
@@ -222,6 +281,7 @@ function merge(r) {
 
 /* ---------- all days ---------- */
 function renderList() {
+  $('wPill').hidden = true;
   $('wrHead').textContent = 'كل المواضيع';
   let h = '<div class="card sp-goal"><span>مدة الكتابة لكل موضوع</span><div class="step"><button id="wmM" aria-label="أنقص المدة">−</button><b class="num" id="wmV">' + D.mins + ' د</b><button id="wmP" aria-label="زد المدة">+</button></div></div>';
   h += '<p class="sp-tip">رتّبت المواضيع على أربع مراحل تزداد صعوبة. وفي كل مرحلة يتغيّر نوع المقالة كل يوم، ولا يتكرّر المجال نفسه قبل أسبوع.</p>';

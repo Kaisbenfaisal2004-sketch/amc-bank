@@ -79,6 +79,8 @@ button:focus-visible,a:focus-visible,input:focus-visible{outline:2px solid var(-
 .gtot b{font-size:1.25rem}
 .gtot small{margin-inline-start:auto;color:var(--muted);font-size:.8rem}
 #spkWrap>.goal,#wrWrap>.goal{margin-bottom:10px}
+#wPill{bottom:auto}
+#wPill[hidden]{display:none}
 .wr-tot{color:var(--muted);font-size:.85rem;text-align:center}
 
 .sec-h{display:flex;justify-content:space-between;align-items:baseline;margin-bottom:10px}
