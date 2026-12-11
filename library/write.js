@@ -60,7 +60,15 @@ export function setWriteData(d, why) {
 /* ---------- timer: counts down from the set minutes, per topic ---------- */
 const T = { on: false, last: Date.now(), lastAct: Date.now(), rang: {} };
 // today's topic = the first one not finished yet
-const nextDay = () => { const k = DAYS.findIndex((_, i) => !D.done[i]); return k < 0 ? DAYS.length - 1 : k; };
+// each calendar day has its own topic: the one after the furthest topic worked on before today, kept for the whole day
+const nextDay = () => {
+  const k = dayKey();
+  if (!D.cur || D.cur.k !== k) {
+    const worked = [...Object.keys(D.done), ...Object.keys(D.drafts), ...Object.keys(D.used).filter(i => D.used[i] > 0)].map(Number);
+    D.cur = { k, i: Math.min(DAYS.length - 1, worked.length ? Math.max(...worked) + 1 : 0) }; save(true);
+  }
+  return D.cur.i;
+};
 const left = i => D.mins * 60 - (D.used[i] || 0);
 function tick() {
   const now = Date.now(), dt = Math.min(5, (now - T.last) / 1000); T.last = now;
@@ -244,9 +252,10 @@ async function copy(text, ok) {
 
 /* ---------- sync with the account ---------- */
 function cloud() {
-  return { v: 1, done: D.done, off: D.off, drafts: D.drafts, draftAt: D.draftAt, used: D.used, usedAt: D.usedAt, mins: D.mins, minsAt: D.minsAt, days: Object.assign({}, D.others, { [D.dev]: D.days }) };
+  return { v: 1, cur: D.cur || null, done: D.done, off: D.off, drafts: D.drafts, draftAt: D.draftAt, used: D.used, usedAt: D.usedAt, mins: D.mins, minsAt: D.minsAt, days: Object.assign({}, D.others, { [D.dev]: D.days }) };
 }
 function merge(r) {
+  if (r.cur && (!D.cur || r.cur.k > D.cur.k)) D.cur = r.cur;
   for (const i of new Set([...Object.keys(r.done || {}), ...Object.keys(r.off || {})])) {
     const on = Math.max(D.done[i] || 0, (r.done || {})[i] || 0), off = Math.max(D.off[i] || 0, (r.off || {})[i] || 0);
     if (on > off) { D.done[i] = on; delete D.off[i]; } else { D.off[i] = off; delete D.done[i]; }
