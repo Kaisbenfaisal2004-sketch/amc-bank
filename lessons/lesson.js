@@ -2,6 +2,9 @@
 // also on iPhone). The page comes from Firestore's on-device copy, so it opens without internet once it was kept.
 // Progress (finished sections, reading place) is saved on the device and synced to the account, like the home page.
 import { createStore } from './store.js';
+import { THEMES, getTheme, setTheme, applyTheme } from './theme.js';
+
+applyTheme();
 
 const LS_STATE = 'kais_lessons_v1', LS_LIST = 'kais_lessons_list', LS_VER = 'kais_lessons_cached';
 const lsGet = (k, d) => { try { return JSON.parse(localStorage.getItem(k)) || d; } catch (e) { return d; } };
@@ -155,7 +158,7 @@ function wireReading() {
       '#pages{zoom:' + ZOOMS[r.z] + '}' +
       (r.bold ? '#pages{font-weight:500}#pages .qa p,#pages figcaption,#pages .wid{font-weight:500}' : '') +
       '.tools{flex-wrap:wrap}.tools .kz{min-width:3.2em;text-align:center;font-weight:700}' +
-      '.tools #kBold[aria-pressed="true"]{background:var(--ink,#15283a);color:var(--bg,#fff);border-color:var(--ink,#15283a)}' +
+      '.tools #kBold[aria-pressed="true"],.tools [data-ktheme][aria-pressed="true"]{background:var(--ink,#15283a);color:var(--bg,#fff);border-color:var(--ink,#15283a)}' +
       '#kAa{font-weight:700;font-size:15px;letter-spacing:0}';
     const z = document.getElementById('kZ'); if (z) z.textContent = Math.round(ZOOMS[r.z] * 100) + '%';
     const b = document.getElementById('kBold'); if (b) b.setAttribute('aria-pressed', r.bold ? 'true' : 'false');
@@ -185,11 +188,26 @@ function wireReading() {
     });
     save();
   }, true);
+  // light / dark / like the phone, on its own row under the size controls
+  if (tools && !document.getElementById('kTheme')) {
+    const row = document.createElement('div');
+    row.className = tools.className; row.id = 'kTheme';
+    row.innerHTML = '<span>الشكل</span>' + THEMES.map(([v, t]) => '<button type="button" data-ktheme="' + v + '">' + t + '</button>').join('');
+    tools.after(row);
+  }
+  const marks = () => document.querySelectorAll('[data-ktheme]').forEach(b => b.setAttribute('aria-pressed', b.dataset.ktheme === getTheme() ? 'true' : 'false'));
+  marks();
+  document.addEventListener('click', e => {
+    const t = e.target.closest && e.target.closest('[data-ktheme]');
+    if (!t) return;
+    e.preventDefault(); e.stopImmediatePropagation();
+    setTheme(t.dataset.ktheme); marks();
+  }, true);
   // a direct button in the top bar that opens the menu at the size controls
   const toc = document.getElementById('tocB');
   if (toc && !document.getElementById('kAa')) {
     const aa = document.createElement('button');
-    aa.className = 'icon'; aa.id = 'kAa'; aa.textContent = 'أأ'; aa.setAttribute('aria-label', 'حجم الخط وسُمكه');
+    aa.className = 'icon'; aa.id = 'kAa'; aa.textContent = 'أأ'; aa.setAttribute('aria-label', 'حجم الخط وسُمكه والشكل');
     aa.addEventListener('click', () => { toc.click(); setTimeout(() => { const tl = document.querySelector('.tools'); if (tl) tl.scrollIntoView({ block: 'nearest' }); }, 250); });
     toc.parentNode.insertBefore(aa, toc);
   }
@@ -321,6 +339,7 @@ async function start() {
     mount(html);
     mediaToBlobs();
     wire();
+    applyTheme();
   });
 }
 start();

@@ -1,6 +1,7 @@
 // شروح قيس — lessons app. Local-first: every lesson is kept on the device (Firestore's on-device cache),
 // progress is kept in localStorage and synced to the owner's Firebase account whenever the internet is available.
 import { createStore } from './store.js';
+import { applyTheme } from './theme.js';
 
 const $ = id => document.getElementById(id);
 const esc = s => String(s == null ? '' : s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
@@ -299,3 +300,7 @@ start();
 if ('serviceWorker' in navigator) {
   window.addEventListener('load', () => { navigator.serviceWorker.register('sw.js', { scope: './' }).catch(() => {}); });
 }
+
+applyTheme();
+// the same choice may have been changed inside a lesson before coming back
+addEventListener('pageshow', applyTheme);
