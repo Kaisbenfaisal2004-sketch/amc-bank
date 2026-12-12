@@ -16,7 +16,9 @@ function warm(value) {
   else if ((m = v.match(/^rgb\((\d+), ?(\d+), ?(\d+)\)$/))) c = [+m[1], +m[2], +m[3]];
   else if (v === 'white') c = [255, 255, 255];
   if (!c || Math.min(...c) < 200) return null;
-  return 'rgb(' + c.map((x, i) => Math.round(x * PAPER[i] / 255)).join(', ') + ')';
+  // near-grey paper (also the slightly blue page colour) becomes true cream; coloured tints are only warmed
+  const grey = Math.max(...c) - Math.min(...c) <= 12, light = Math.min(1, (c[0] + c[1] + c[2]) / 3 / 245);
+  return 'rgb(' + c.map((x, i) => Math.round(grey ? PAPER[i] * light : x * PAPER[i] / 255)).join(', ') + ')';
 }
 function paint(rule, on) {
   const st = rule.style;
