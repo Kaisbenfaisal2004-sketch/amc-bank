@@ -4,6 +4,7 @@
 
 import { register } from './progress.js';
 import { drawGoal, allDays } from './goalcard.js';
+import { dayKey } from './day.js';
 
 const LS = 'kais_speak_v1';
 const $ = id => document.getElementById(id);
@@ -11,7 +12,6 @@ const esc = s => String(s == null ? '' : s).replace(/[&<>"]/g, c => ({ '&': '&am
 const slug = s => s.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '');
 const pad = n => String(n).padStart(2, '0');
 const mmss = s => { s = Math.max(0, Math.floor(s)); return Math.floor(s / 60) + ':' + pad(s % 60); };
-const dayKey = (d = new Date()) => d.getFullYear() + '-' + pad(d.getMonth() + 1) + '-' + pad(d.getDate());
 const PREP = 60, TALK = 120, MIN_TALK = 60;
 // talking needs no touching, so the idle stop is longer than the reader's; half of the untouched time is taken back
 const IDLE_MS = 8 * 60 * 1000, IDLE_REFUND = 240;

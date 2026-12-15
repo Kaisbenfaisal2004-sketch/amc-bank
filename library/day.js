@@ -1,0 +1,10 @@
+// When a new day starts in reading, speaking and writing: 5:00 AM on this device's clock, not midnight.
+// Time from midnight to 4:59 AM still counts for the day before (same as the Notion daily table).
+export const DAY_START_HOUR = 5;
+const pad = n => String(n).padStart(2, '0');
+// the moment moved back by 5 hours, so its calendar date is the app's day
+export const appDate = (d = new Date()) => new Date(d.getTime() - DAY_START_HOUR * 3600 * 1000);
+// 'YYYY-MM-DD' of a date as it is (use on dates already moved by appDate)
+export const ymd = d => d.getFullYear() + '-' + pad(d.getMonth() + 1) + '-' + pad(d.getDate());
+// the app's day for a moment: 'YYYY-MM-DD'
+export const dayKey = (d = new Date()) => ymd(appDate(d));

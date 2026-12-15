@@ -5,6 +5,7 @@
 
 import { register } from './progress.js';
 import { drawGoal, allDays, dur } from './goalcard.js';
+import { dayKey } from './day.js';
 
 const LS = 'kais_write_v1';
 const $ = id => document.getElementById(id);
@@ -37,7 +38,6 @@ if (!D.minsAt) D.minsAt = D.mins === 20 ? 0 : 1;
 // days = seconds written on this device; others = the same for every other device, from the account
 D.days = D.days || {}; D.others = D.others || {};
 D.dev = D.dev || Math.random().toString(36).slice(2, 10);
-const dayKey = (d = new Date()) => d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0');
 // no touch or typing for this long stops the timer, and part of that time is taken back
 const IDLE_MS = 4 * 60 * 1000, IDLE_REFUND = 150;
 let saveT = 0, changed = () => {};
@@ -60,7 +60,7 @@ export function setWriteData(d, why) {
 /* ---------- timer: counts down from the set minutes, per topic ---------- */
 const T = { on: false, last: Date.now(), lastAct: Date.now(), rang: {} };
 // today's topic = the first one not finished yet
-// each calendar day has its own topic: the one after the furthest topic worked on before today, kept for the whole day
+// each day (from 5 AM to 5 AM) has its own topic: the one after the furthest topic worked on before today, kept for the whole day
 const nextDay = () => {
   const k = dayKey();
   if (!D.cur || D.cur.k !== k) {

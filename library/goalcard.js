@@ -1,7 +1,6 @@
 // The daily-goal card used by reading, speaking and writing: today's ring, streak, last 7 days and the all-time total.
 const AR_DAYS = ['أحد', 'إثنين', 'ثلاثاء', 'أربعاء', 'خميس', 'جمعة', 'سبت'];
-const pad = n => String(n).padStart(2, '0');
-const dayKey = d => d.getFullYear() + '-' + pad(d.getMonth() + 1) + '-' + pad(d.getDate());
+import { appDate, ymd } from './day.js';
 const dur = s => { const m = Math.floor(s / 60); return m < 60 ? m + ' د' : Math.floor(m / 60) + ' س' + (m % 60 ? ' ' + (m % 60) + ' د' : ''); };
 const dayCount = n => n === 1 ? 'يوم واحد' : n === 2 ? 'يومين' : n <= 10 ? n + ' أيام' : n + ' يومًا';
 
@@ -14,19 +13,19 @@ const HTML = '<div class="ring"><svg viewBox="0 0 120 120"><circle class="tr" cx
 export function drawGoal(card, { days, goal, what, hint }) {
   if (!card.firstElementChild) card.innerHTML = HTML;
   const q = s => card.querySelector(s);
-  const target = goal * 60, secs = days[dayKey(new Date())] || 0, done = secs >= target;
+  const target = goal * 60, secs = days[ymd(appDate())] || 0, done = secs >= target;
   q('.ring .pr').style.strokeDashoffset = (326.7 * (1 - Math.min(1, secs / target))).toFixed(1);
   q('.ring').classList.toggle('done', done);
   q('.ring .lbl b').textContent = Math.floor(secs / 60);
   q('.ring .lbl span').textContent = 'من ' + goal + ' دقيقة';
   q('.gtext .h').textContent = done ? 'أتممت هدف اليوم' : secs > 0 ? 'باقي ' + Math.max(0, Math.ceil((target - secs) / 60)) + ' دقيقة لهدف اليوم' : 'هدف اليوم: ' + goal + ' دقيقة ' + what;
   q('.gtext .s').textContent = done ? 'أحسنت. كل دقيقة إضافية تُحسب لك أيضًا.' : hint;
-  let streak = 0; const d = new Date();
-  if ((days[dayKey(d)] || 0) < target) d.setDate(d.getDate() - 1);
-  while ((days[dayKey(d)] || 0) >= target) { streak++; d.setDate(d.getDate() - 1); }
+  let streak = 0; const d = appDate();
+  if ((days[ymd(d)] || 0) < target) d.setDate(d.getDate() - 1);
+  while ((days[ymd(d)] || 0) >= target) { streak++; d.setDate(d.getDate() - 1); }
   q('.streak').textContent = streak ? 'سلسلة الأيام: ' + streak + (streak === 1 ? ' يوم' : streak <= 10 ? ' أيام' : ' يومًا') : 'ابدأ سلسلة أيامك اليوم';
   const wk = q('.week'); wk.innerHTML = '';
-  const vals = Array.from({ length: 7 }, (_, i) => { const x = new Date(); x.setDate(x.getDate() - 6 + i); return [x, days[dayKey(x)] || 0]; });
+  const vals = Array.from({ length: 7 }, (_, i) => { const x = appDate(); x.setDate(x.getDate() - 6 + i); return [x, days[ymd(x)] || 0]; });
   const max = Math.max(target, ...vals.map(v => v[1]));
   vals.forEach(([x, s], i) => {
     const el = document.createElement('div'); el.className = 'wd' + (i === 6 ? ' today' : '');
