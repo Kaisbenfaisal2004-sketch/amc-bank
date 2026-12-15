@@ -8,3 +8,9 @@ export const appDate = (d = new Date()) => new Date(d.getTime() - DAY_START_HOUR
 export const ymd = d => d.getFullYear() + '-' + pad(d.getMonth() + 1) + '-' + pad(d.getDate());
 // the app's day for a moment: 'YYYY-MM-DD'
 export const dayKey = (d = new Date()) => ymd(appDate(d));
+// milliseconds until the next 5:00 AM, when the app's day ends
+export function msLeftInDay(now = new Date()) {
+  const end = new Date(now); end.setHours(DAY_START_HOUR, 0, 0, 0);
+  if (end <= now) end.setDate(end.getDate() + 1);
+  return end - now;
+}

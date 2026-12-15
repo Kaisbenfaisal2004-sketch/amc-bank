@@ -1,18 +1,21 @@
 // The daily-goal card used by reading, speaking and writing: today's ring, streak, last 7 days and the all-time total.
 const AR_DAYS = ['أحد', 'إثنين', 'ثلاثاء', 'أربعاء', 'خميس', 'جمعة', 'سبت'];
-import { appDate, ymd } from './day.js';
+import { appDate, ymd, dayKey, msLeftInDay } from './day.js';
 const dur = s => { const m = Math.floor(s / 60); return m < 60 ? m + ' د' : Math.floor(m / 60) + ' س' + (m % 60 ? ' ' + (m % 60) + ' د' : ''); };
 const dayCount = n => n === 1 ? 'يوم واحد' : n === 2 ? 'يومين' : n <= 10 ? n + ' أيام' : n + ' يومًا';
 
 const HTML = '<div class="ring"><svg viewBox="0 0 120 120"><circle class="tr" cx="60" cy="60" r="52" fill="none" stroke-width="11"/><circle class="pr" cx="60" cy="60" r="52" fill="none" stroke-width="11" stroke-linecap="round" stroke-dasharray="326.7" stroke-dashoffset="326.7"/></svg>' +
   '<div class="lbl"><b class="num"></b><span></span></div></div>' +
-  '<div class="gtext"><div class="h"></div><div class="s"></div><div class="streak"></div></div>' +
+  '<div class="gtext"><div class="h"></div><div class="s"></div><div class="streak"></div><div class="dayleft"></div></div>' +
   '<div class="week"></div><div class="gtot"><span></span><b class="num"></b><small></small></div>';
 
 // days: { 'YYYY-MM-DD': seconds }, goal: minutes a day, what: the noun, hint: shown before the goal is reached
-export function drawGoal(card, { days, goal, what, hint }) {
+export function drawGoal(card, args) {
+  const { days, goal, what, hint } = args;
   if (!card.firstElementChild) card.innerHTML = HTML;
+  card._goal = args; cards.add(card);
   const q = s => card.querySelector(s);
+  q('.dayleft').textContent = leftText();
   const target = goal * 60, secs = days[ymd(appDate())] || 0, done = secs >= target;
   q('.ring .pr').style.strokeDashoffset = (326.7 * (1 - Math.min(1, secs / target))).toFixed(1);
   q('.ring').classList.toggle('done', done);
@@ -37,6 +40,21 @@ export function drawGoal(card, { days, goal, what, hint }) {
   q('.gtot b').textContent = dur(total);
   q('.gtot small').textContent = used ? 'على مدى ' + dayCount(used) : '';
 }
+// how long until the day ends (5:00 AM), kept up to date on every goal card
+const cards = new Set();
+function leftText() {
+  const m = Math.ceil(msLeftInDay() / 60000), h = Math.floor(m / 60), r = m % 60;
+  return 'باقي على نهاية اليوم: ' + (h ? h + ' س' + (r ? ' ' + r + ' د' : '') : r + ' د');
+}
+let shownDay = dayKey();
+setInterval(() => {
+  const k = dayKey(), rolled = k !== shownDay; shownDay = k;
+  for (const c of cards) {
+    if (!c.isConnected) { cards.delete(c); continue; }
+    if (rolled) drawGoal(c, c._goal);           // a new day: ring, streak and week start fresh
+    else c.querySelector('.dayleft').textContent = leftText();
+  }
+}, 15000);
 // seconds per day from this device plus every other device
 export function allDays(mine, others) {
   const out = Object.assign({}, mine);
