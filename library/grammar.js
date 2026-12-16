@@ -20,6 +20,9 @@ let R = { fs: 0, fw: 0, rt: 'auto' };
 try { Object.assign(R, JSON.parse(localStorage.getItem(LS_READ)) || {}); } catch (e) {}
 if (!R.big) { R.big = 1; if (R.fs && R.fs < 26) R.fs = 0; if (R.fw && R.fw < 600) R.fw = 0; }   // the first small default (22, 500) was too small for him
 const gfs = () => R.fs || ((H.bookPrefs && H.bookPrefs() || {}).fs) || 26;
+const FONTS = [['plex', 'IBM Plex Sans Arabic', 'var(--ui)', 'الخط الحالي'], ['naskh', 'Noto Naskh Arabic', '"Naskh",var(--ui)', 'نسخ مثل خط الكتب'],
+  ['tajawal', 'Tajawal', '"Tajawal",var(--ui)', 'حديث وخفيف'], ['amiri', 'Amiri', '"Amiri",var(--ui)', 'نسخ أدبي']];
+const gff = () => (FONTS.find(f => f[0] === R.ff) || FONTS[0]);
 const gfw = () => R.fw || ((H.bookPrefs && H.bookPrefs() || {}).fw) || 600;
 let saveT = 0, changed = () => {};
 const save = now => { changed(); const w = () => { try { localStorage.setItem(LS, JSON.stringify(D)); } catch (e) {} }; clearTimeout(saveT); if (now) w(); else saveT = setTimeout(w, 600); };
@@ -152,7 +155,7 @@ let blockEls = [], boxes = [];
 function applyRead() {
   const g = $('gram');
   if (R.rt === 'auto') g.removeAttribute('data-rt'); else g.setAttribute('data-rt', R.rt);
-  const t = $('grbody'); t.style.setProperty('--gfs', gfs() + 'px'); t.style.setProperty('--gfw', gfw());
+  const t = $('grbody'); t.style.setProperty('--gff', gff()[2]); t.style.setProperty('--gfs', gfs() + 'px'); t.style.setProperty('--gfw', gfw());
 }
 function openPart(n) {
   const p = PARTS.find(x => x.n === n); if (!p) return;
@@ -241,12 +244,14 @@ function keepPlace(fn) {
 function lookSheet() {
   const themes = [['auto', 'تلقائي', 'var(--surface)'], ['light', 'أبيض', '#ffffff'], ['sepia', 'بيج', '#f2e8d5'], ['dark', 'داكن', '#0e1012']];
   openSheet('<h3>شكل القراءة</h3>' +
+    '<div class="lblrow">نوع الخط</div><div class="gr-fonts" id="gffS">' + FONTS.map(([v, , fam, note]) => '<button type="button" data-v="' + v + '" aria-pressed="' + (gff()[0] === v) + '"><span style="font-family:' + fam.replace(/"/g, '&quot;') + '">القاعدة سهلة حين تفهم سببها</span><small>' + note + '</small></button>').join('') + '</div>' +
     '<div class="lblrow">حجم الخط</div><div class="row"><div class="step"><button type="button" id="gfM" aria-label="أصغر">−</button><b class="num" id="gfV">' + gfs() + '</b><button type="button" id="gfP" aria-label="أكبر">+</button></div><span id="gfS" style="font-size:' + gfs() + 'px">أب Ab</span></div>' +
     '<div class="lblrow">سُمك الخط</div><div class="seg three" id="gwS">' + [[400, 'عادي'], [600, 'سميك'], [700, 'أسمك']].map(([v, l]) => '<button type="button" data-v="' + v + '" aria-pressed="' + (gfw() == v) + '" style="font-weight:' + v + '">' + l + '</button>').join('') + '</div>' +
     '<div class="lblrow">لون الصفحة</div><div class="seg" id="grtS">' + themes.map(([v, l, c]) => '<button type="button" data-v="' + v + '" aria-pressed="' + (R.rt === v) + '"><span class="sw" style="background:' + c + '"></span>' + l + '</button>').join('') + '</div>');
   const setFs = d => keepPlace(() => { R.fs = Math.min(48, Math.max(18, gfs() + d)); $('gfV').textContent = R.fs; $('gfS').style.fontSize = R.fs + 'px'; applyRead(); saveRead(); });
   $('gfM').onclick = () => setFs(-1); $('gfP').onclick = () => setFs(1);
   $('gwS').onclick = e => { const b = e.target.closest('button'); if (!b) return; R.fw = +b.dataset.v; $('gwS').querySelectorAll('button').forEach(x => x.setAttribute('aria-pressed', x === b)); applyRead(); saveRead(); };
+  $('gffS').onclick = e => { const b = e.target.closest('button'); if (!b) return; keepPlace(() => { R.ff = b.dataset.v; $('gffS').querySelectorAll('button').forEach(x => x.setAttribute('aria-pressed', x === b)); applyRead(); saveRead(); }); };
   $('grtS').onclick = e => { const b = e.target.closest('button'); if (!b) return; R.rt = b.dataset.v; $('grtS').querySelectorAll('button').forEach(x => x.setAttribute('aria-pressed', x === b)); applyRead(); saveRead(); };
 }
 

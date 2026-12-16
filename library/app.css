@@ -4,6 +4,15 @@
 @font-face{font-family:"Plex Arabic";src:url(fonts/ibm-plex-sans-arabic-latin-400-normal.woff2) format("woff2");font-weight:400;font-display:swap;unicode-range:U+0000-00FF,U+2000-206F,U+2212}
 @font-face{font-family:"Plex Arabic";src:url(fonts/ibm-plex-sans-arabic-latin-600-normal.woff2) format("woff2");font-weight:500 600;font-display:swap;unicode-range:U+0000-00FF,U+2000-206F,U+2212}
 @font-face{font-family:"Plex Arabic";src:url(fonts/ibm-plex-sans-arabic-latin-700-normal.woff2) format("woff2");font-weight:700;font-display:swap;unicode-range:U+0000-00FF,U+2000-206F,U+2212}
+/* Arabic fonts he can pick for the grammar lessons (SIL Open Font License) */
+@font-face{font-family:"Naskh";src:url(fonts/noto-naskh-arabic-arabic-400-normal.woff2) format("woff2");font-weight:400;font-display:swap;unicode-range:U+0600-06FF,U+0750-077F,U+08A0-08FF,U+200C-200E,U+FB50-FDFF,U+FE70-FEFC}
+@font-face{font-family:"Naskh";src:url(fonts/noto-naskh-arabic-arabic-600-normal.woff2) format("woff2");font-weight:500 600;font-display:swap;unicode-range:U+0600-06FF,U+0750-077F,U+08A0-08FF,U+200C-200E,U+FB50-FDFF,U+FE70-FEFC}
+@font-face{font-family:"Naskh";src:url(fonts/noto-naskh-arabic-arabic-700-normal.woff2) format("woff2");font-weight:700;font-display:swap;unicode-range:U+0600-06FF,U+0750-077F,U+08A0-08FF,U+200C-200E,U+FB50-FDFF,U+FE70-FEFC}
+@font-face{font-family:"Tajawal";src:url(fonts/tajawal-arabic-400-normal.woff2) format("woff2");font-weight:400;font-display:swap;unicode-range:U+0600-06FF,U+0750-077F,U+08A0-08FF,U+200C-200E,U+FB50-FDFF,U+FE70-FEFC}
+@font-face{font-family:"Tajawal";src:url(fonts/tajawal-arabic-500-normal.woff2) format("woff2");font-weight:500 600;font-display:swap;unicode-range:U+0600-06FF,U+0750-077F,U+08A0-08FF,U+200C-200E,U+FB50-FDFF,U+FE70-FEFC}
+@font-face{font-family:"Tajawal";src:url(fonts/tajawal-arabic-700-normal.woff2) format("woff2");font-weight:700;font-display:swap;unicode-range:U+0600-06FF,U+0750-077F,U+08A0-08FF,U+200C-200E,U+FB50-FDFF,U+FE70-FEFC}
+@font-face{font-family:"Amiri";src:url(fonts/amiri-arabic-400-normal.woff2) format("woff2");font-weight:400 600;font-display:swap;unicode-range:U+0600-06FF,U+0750-077F,U+08A0-08FF,U+200C-200E,U+FB50-FDFF,U+FE70-FEFC}
+@font-face{font-family:"Amiri";src:url(fonts/amiri-arabic-700-normal.woff2) format("woff2");font-weight:700;font-display:swap;unicode-range:U+0600-06FF,U+0750-077F,U+08A0-08FF,U+200C-200E,U+FB50-FDFF,U+FE70-FEFC}
 @font-face{font-family:"Literata";src:url(fonts/literata-latin-400-normal.woff2) format("woff2");font-weight:400;font-style:normal;font-display:swap}
 @font-face{font-family:"Literata";src:url(fonts/literata-latin-600-normal.woff2) format("woff2");font-weight:500 600;font-style:normal;font-display:swap}
 @font-face{font-family:"Literata";src:url(fonts/literata-latin-700-normal.woff2) format("woff2");font-weight:700;font-style:normal;font-display:swap}
@@ -332,7 +341,7 @@ button:focus-visible,a:focus-visible,input:focus-visible{outline:2px solid var(-
 .l{direction:ltr;unicode-bidi:isolate}
 /* the reading view */
 #gram.reading #grbody{max-width:40rem;display:block;padding-block:22px calc(env(safe-area-inset-bottom,0px) + 80px)}
-#grtext{font-size:var(--gfs,26px);font-weight:var(--gfw,600);line-height:1.9}
+#grtext{font-family:var(--gff,var(--ui));font-size:var(--gfs,26px);font-weight:var(--gfw,600);line-height:1.9}
 #grtext .gr-ph{text-align:center;margin:0 0 1.6em}
 #grtext .gr-ph .no{font-size:.72em;font-weight:600;color:var(--r-gl);letter-spacing:.02em}
 #grtext .gr-ph h2{font-size:1.35em;line-height:1.45;margin:.25em 0 0;font-weight:700;text-wrap:balance}
@@ -349,3 +358,8 @@ button:focus-visible,a:focus-visible,input:focus-visible{outline:2px solid var(-
 #grtext .gr-done.on{border-style:solid;border-color:var(--good);background:color-mix(in srgb,var(--good) 12%,transparent)}
 #grtext .cend{font-size:max(16px,.78em)}
 .gr-toc .tt{font-family:var(--ui);direction:rtl;text-align:right}
+
+.gr-fonts{display:grid;gap:8px}
+.gr-fonts button{display:flex;justify-content:space-between;align-items:center;gap:12px;padding:12px 16px;border-radius:14px;border:1.5px solid var(--line);background:var(--surface);color:var(--fg);font-size:1.15rem;line-height:1.6;text-align:right;cursor:pointer}
+.gr-fonts button small{font-family:var(--ui);font-size:.75rem;color:var(--muted)}
+.gr-fonts button[aria-pressed="true"]{border-color:var(--accent);background:color-mix(in srgb,var(--accent) 12%,var(--surface))}
