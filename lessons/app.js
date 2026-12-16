@@ -185,7 +185,7 @@ function renderMonitor(all, q) {
   monitorKey = key;
   mon.classList.toggle('empty', !recent);
   mon.innerHTML =
-    '<div class="lbl">' + (recent ? 'آخر ما فتحته في ' + esc(m.subject) : 'لم تبدأ بعد') + '</div>' +
+    '<div class="lbl">' + (recent ? 'آخر ما فتحته في ' + esc(subjName(m.subject)) : 'لم تبدأ بعد') + '</div>' +
     '<div class="ttl">' + esc(m.title) + '</div>' +
     '<div class="sub">' + (recent ? (p.done === p.total && p.total ? 'أنهيت كل الأقسام' : 'أنهيت <b>' + p.done + '</b> من ' + p.total + ' أقسام') + '، آخر فتح ' + ago(p.last) : (p.total ? p.total + ' أقسام تنتظرك' : '')) + '</div>' +
     '<a class="go" href="lesson.html?id=' + encodeURIComponent(m.id) + '">' + (recent ? 'تابع' : 'ابدأ') + '</a>' +
@@ -205,34 +205,85 @@ function lessonRow(m) {
   el.addEventListener('click', () => openLesson(m.id));
   return el;
 }
+// subjects as tiles on the home page; a tile opens that subject's lessons in order.
+// The 20 lessons first added under «OBGYN» show as «صحة المرأة القديم»; the new set leads the list.
+const NAMES = { OBGYN: 'صحة المرأة القديم' };
+const FIRST = ['صحة المرأة الجديد', 'OBGYN'];
+const subjName = s => NAMES[s] || s || 'شروح';
+const subjRank = s => { const i = FIRST.indexOf(s); return i < 0 ? FIRST.length : i; };
+let openSubj = null;
+// remembered for this visit, so coming back from a lesson lands in the same subject's list
+const setSubj = v => { openSubj = v; try { v === null ? sessionStorage.removeItem('kais-open-subj') : sessionStorage.setItem('kais-open-subj', v); } catch (e) {} };
+function sorted() {
+  return LIST.slice().sort((a, b) => subjRank(a.subject) - subjRank(b.subject) || byName(subjName(a.subject), subjName(b.subject)) || (a.order || 0) - (b.order || 0) || byName(a.title, b.title));
+}
+function lessonRows(items) {
+  const rows = document.createElement('div'); rows.className = 'rows';
+  items.forEach(m => rows.appendChild(lessonRow(m)));
+  return rows;
+}
+function subjTile(subject, items) {
+  const done = items.filter(m => { const p = progressOf(m); return p.total && p.done === p.total; }).length;
+  let d = 0, t = 0; items.forEach(m => { const p = progressOf(m); d += p.done; t += p.total; });
+  const pct = t ? Math.round(100 * d / t) : 0, C = 138.2;
+  const el = document.createElement('button'); el.className = 'row tile';
+  el.innerHTML = '<span class="ring" aria-hidden="true"><svg viewBox="0 0 52 52"><circle class="tr" cx="26" cy="26" r="22" fill="none" stroke-width="5"/>' +
+    '<circle class="pr" cx="26" cy="26" r="22" fill="none" stroke-width="5" stroke-linecap="round" stroke-dasharray="' + C + '" stroke-dashoffset="' + C + '" data-to="' + (C * (1 - pct / 100)).toFixed(1) + '"/></svg>' +
+    '<b>' + pct + '%</b></span>' +
+    '<span><div class="t">' + esc(subjName(subject)) + '</div>' +
+    '<div class="meta">' + nLessons(items.length) + (done ? '، أنهيت ' + done : '') + '</div></span>';
+  el.setAttribute('aria-label', subjName(subject) + '، ' + nLessons(items.length));
+  el.addEventListener('click', () => { setSubj(subject); history.pushState({ subj: subject }, ''); renderHome(); scrollTo(0, 0); });
+  return el;
+}
 function renderHome() {
   try { fillDelete(); } catch (e) {}
   if (!LIST) return;
   const q = ($('q').value || '').trim().toLowerCase();
-  const all = LIST.slice().sort((a, b) => byName(a.subject, b.subject) || (a.order || 0) - (b.order || 0) || byName(a.title, b.title));
+  const all = sorted();
   renderMonitor(all, q);
   const L = $('list'); L.innerHTML = '';
-  const shown = all.filter(m => !q || (m.title + ' ' + m.subject).toLowerCase().includes(q));
-  if (!shown.length) { L.innerHTML = '<div class="empty">' + (all.length ? 'لا شيء يطابق البحث.' : 'لا توجد شروح بعد. أضف شرحًا من «إضافة شرح أو تحديثه» في الأسفل.') + '</div>'; return; }
   const groups = [];
-  for (const m of shown) { let g = groups[groups.length - 1]; if (!g || g.subject !== m.subject) groups.push(g = { subject: m.subject, items: [] }); g.items.push(m); }
-  for (const g of groups) {
+  for (const m of all) { let g = groups[groups.length - 1]; if (!g || g.subject !== m.subject) groups.push(g = { subject: m.subject, items: [] }); g.items.push(m); }
+  const cur = openSubj === null ? null : groups.find(x => x.subject === openSubj);
+  if (!all.length) { L.innerHTML = '<div class="empty">لا توجد شروح بعد. أضف شرحًا من «إضافة شرح أو تحديثه» في الأسفل.</div>'; return; }
+  if (q) {
+    // searching looks through every subject at once
+    const shown = groups.map(g => ({ subject: g.subject, items: g.items.filter(m => (m.title + ' ' + m.subject + ' ' + subjName(m.subject)).toLowerCase().includes(q)) })).filter(g => g.items.length);
+    if (!shown.length) { L.innerHTML = '<div class="empty">لا شيء يطابق البحث.</div>'; return; }
+    for (const g of shown) {
+      const sec = document.createElement('section'); sec.className = 'subj';
+      sec.innerHTML = '<h2><small>' + nLessons(g.items.length) + '</small>' + esc(subjName(g.subject)) + '</h2>';
+      sec.appendChild(lessonRows(g.items)); L.appendChild(sec);
+    }
+  } else if (!cur) {
     const sec = document.createElement('section'); sec.className = 'subj';
-    sec.innerHTML = '<h2><small>' + nLessons(g.items.length) + '</small>' + esc(g.subject) + '</h2>';
+    sec.innerHTML = '<h2><small>' + (groups.length === 1 ? 'مادة واحدة' : groups.length === 2 ? 'مادتان' : groups.length + ' مواد') + '</small>المواد</h2>';
     const rows = document.createElement('div'); rows.className = 'rows';
-    g.items.forEach(m => rows.appendChild(lessonRow(m)));
+    groups.forEach(g => rows.appendChild(subjTile(g.subject, g.items)));
     sec.appendChild(rows); L.appendChild(sec);
+  } else {
+    const g = cur;
+    const sec = document.createElement('section'); sec.className = 'subj';
+    sec.innerHTML = '<div class="subj-top"><button type="button" class="link" id="subjBack">→ كل المواد</button></div><h2><small>' + nLessons(g.items.length) + '</small>' + esc(subjName(g.subject)) + '</h2>';
+    sec.appendChild(lessonRows(g.items)); L.appendChild(sec);
+    sec.querySelector('#subjBack').addEventListener('click', () => history.back());
   }
   requestAnimationFrame(() => requestAnimationFrame(() => L.querySelectorAll('.ring .pr').forEach(c => { c.style.strokeDashoffset = c.dataset.to; })));
 }
+// the phone's back gesture closes an open subject; coming back from a lesson keeps it open
+addEventListener('popstate', e => { setSubj(e.state && e.state.subj != null ? e.state.subj : null); renderHome(); });
+if (history.state && history.state.subj != null) openSubj = history.state.subj;
+else { let v = null; try { v = sessionStorage.getItem('kais-open-subj'); } catch (e) {}
+  if (v !== null) { openSubj = v; history.replaceState({ subj: null }, ''); history.pushState({ subj: v }, ''); } }
 $('q').addEventListener('input', renderHome);
 
 /* ---------- delete a lesson (two taps, no pop-up) ---------- */
 function fillDelete() {
   const sel = $('delSel'); if (!sel || !LIST) return;
   const keep = sel.value;
-  sel.innerHTML = '<option value="">اختر الشرح</option>' + LIST.slice().sort((a, b) => (a.subject || '').localeCompare(b.subject || '') || (a.order || 0) - (b.order || 0))
-    .map(m => '<option value="' + m.id + '">' + (m.subject ? m.subject + ' · ' : '') + String(m.title || m.id).replace(/</g, '&lt;') + '</option>').join('');
+  sel.innerHTML = '<option value="">اختر الشرح</option>' + sorted()
+    .map(m => '<option value="' + m.id + '">' + (m.subject ? subjName(m.subject) + ' · ' : '') + String(m.title || m.id).replace(/</g, '&lt;') + '</option>').join('');
   sel.value = keep;
 }
 let delArmed = null;

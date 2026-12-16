@@ -14,3 +14,9 @@ No lesson text or pictures are ever stored in this public repository — they li
 
 ## Firestore rules
 `../firestore.rules` covers all three apps (`users/{uid}/lessons/state` and `lessons/**` were added for this app).
+
+## Building lessons from a Markdown study file
+
+`build_md.py BOOK.md OUTDIR --subject "…" --id-prefix wh-new` turns a long Markdown file (one `## الجزء N: …` per lesson, one `### …` per section) into one design-v2 page per part, using `md_template.html`, plus `index.json` with each part's id, order and title. Run `make_import.py` on each page and upload the files (or one `kais-lessons-bundle`) from the app. The pages hold the study text, so they stay out of this repo and live only in the account.
+
+The home page shows one tile per subject (`NAMES` in `lessons/app.js` gives a subject a display name; `FIRST` sets which tiles come first). A tile opens that subject's lessons in order.

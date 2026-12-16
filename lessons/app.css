@@ -102,3 +102,9 @@ button:focus-visible,a:focus-visible,input:focus-visible,label:focus-visible{out
 .toast{position:fixed;bottom:calc(20px + env(safe-area-inset-bottom,0px));left:50%;transform:translateX(-50%);background:var(--ink);color:var(--paper);padding:10px 16px;border-radius:12px;font-size:.9rem;z-index:40;max-width:90vw}
 @media (prefers-reduced-motion: reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
 .set select{flex:1 1 180px;min-width:0;min-height:40px;border:1px solid var(--line);border-radius:12px;background:var(--surface);color:var(--ink);font:inherit;font-size:.9rem;padding:0 10px}
+/* subject tiles on the home page */
+.row.tile{padding:18px 16px}
+.row.tile .ring b{font-size:.85rem}
+.row.tile .t{font-size:1.15rem;font-weight:700;direction:rtl;text-align:right}
+.subj-top{display:flex;justify-content:flex-start;margin:0 0 4px}
+.subj-top .link{margin-top:0;background:none;border:0;padding:6px 0;font:inherit;font-size:.92rem;color:var(--scrub);cursor:pointer}
