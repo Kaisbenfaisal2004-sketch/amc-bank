@@ -510,5 +510,5 @@ if ('serviceWorker' in navigator) {
 
 initSpeak({ toast, chime });
 initWrite({ toast, chime });
-initGrammar({ toast });
+initGrammar({ toast, bookPrefs: () => S.prefs });
 start();
