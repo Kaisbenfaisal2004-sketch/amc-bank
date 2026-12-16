@@ -1,6 +1,7 @@
 // Grammar lessons: the Arabic grammar teaching book (an introduction and 25 parts), laid out like the lessons app
-// («شروح قيس»): the parts grouped by family and numbered in order, each with a progress ring and one bead per section,
-// a "continue" card for the part opened last, and inside a part a "finished" toggle at the end of every section.
+// («شروح قيس»): the parts grouped by family and numbered in order, each with a progress ring and one bead per page,
+// a "continue" card for the part opened last; a part opens like a lesson there (design v2): a cover with a ring of
+// its pages and the pages in order, then one page at a time with pills, a "finished" button and "next".
 // The text lives in the owner's Firebase account (library/_grammar/parts/{NN}), like the books — never in these
 // public files. Finished sections, reading place and reading look are kept on the device; finished sections and the
 // reading place are synced through the account (progress.js → library/_progress/parts/grammar).
@@ -61,10 +62,24 @@ export function setGrammarData(d, why) {
   renderCard();
 }
 
+/* ---------- the pages of a part, split like the lessons app (design v2): a «قبل أن نبدأ» page for the part's opening
+   words, then one page per section; each page has its own "finished" tick ---------- */
+const plainOf = h => String(h).replace(/<[^>]+>/g, ' ');
+const wordsOf = bl => bl.reduce((n, b) => n + plainOf(b.h).split(/\s+/).filter(Boolean).length, 0);
+const PG = new WeakMap();
+function pagesOf(p) {
+  if (PG.has(p)) return PG.get(p);
+  const out = [], lead = p.lead || [];
+  if (lead.length && p.n) out.push({ id: 'lead', label: 'قبل أن نبدأ', name: 'خريطة الطريق', blocks: lead });
+  p.secs.forEach((s, i) => out.push({ id: s.id, label: 'القسم ' + (i + 1), name: s.t, blocks: (!p.n && !i ? lead : []).concat(s.blocks) }));
+  out.forEach(g => { g.mins = Math.max(2, Math.round(wordsOf(g.blocks) / 110)); });
+  PG.set(p, out); return out;
+}
+
 /* ---------- progress ---------- */
 function progressOf(p) {
-  const it = D.items[key(p.n)], total = p.secs.length;
-  const done = it ? p.secs.filter(s => (it.done || {})[s.id]).length : 0;
+  const it = D.items[key(p.n)], pg = pagesOf(p), total = pg.length;
+  const done = it ? pg.filter(s => (it.done || {})[s.id]).length : 0;
   return { done, total, pct: total ? Math.round(100 * done / total) : 0, last: it ? it.last || 0 : 0 };
 }
 function ago(t) {
@@ -101,7 +116,7 @@ function open() {
 function close() {
   leavePart(); view = null; $('gram').hidden = true; document.body.style.overflow = ''; save(true); renderCard();
 }
-function back() { if (view != null) { leavePart(); renderList(); return; } close(); }
+function back() { if (view != null && vp >= 0) { savePos(); showPage(-1); return; } if (view != null) { leavePart(); renderList(); return; } close(); }
 
 /* ---------- the list of parts ---------- */
 function ringHtml(label, pct) {
@@ -113,7 +128,7 @@ function ringHtml(label, pct) {
 function renderList() {
   view = null;
   const g = $('gram'); g.classList.remove('reading'); g.removeAttribute('data-rt');
-  $('grHead').textContent = 'القواعد'; $('grToc').hidden = true; $('grAa').hidden = true; $('grProg').style.width = '0%';
+  $('grHead').textContent = 'القواعد'; $('grToc').hidden = true; $('grAa').hidden = true; $('grProg').style.width = '0%'; $('grPills').hidden = true; $('grbody').className = '';
   const body = $('grbody'); body.innerHTML = '';
   // the part opened last, to carry on from it
   const r = recentPart(), m = r || PARTS[0], mp = progressOf(m);
@@ -137,7 +152,7 @@ function renderList() {
       const el = document.createElement('button'); el.type = 'button'; el.className = 'gr-row' + (q.total && q.done === q.total ? ' done' : '');
       el.innerHTML = ringHtml(p.n ? p.n : '•', q.pct) +
         '<span><span class="t">' + p.th + '</span>' +
-        '<span class="beads" aria-hidden="true">' + p.secs.map(s => '<i' + ((item(p.n).done || {})[s.id] ? ' class="on"' : '') + '></i>').join('') + '</span>' +
+        '<span class="beads" aria-hidden="true">' + pagesOf(p).map(s => '<i' + ((item(p.n).done || {})[s.id] ? ' class="on"' : '') + '></i>').join('') + '</span>' +
         '<span class="meta">' + (!q.last ? secCount(q.total) + '، لم تفتحه بعد' : q.done === q.total ? 'أنهيت كل الأقسام' : 'أنهيت ' + q.done + ' من ' + q.total + '، آخر فتح ' + ago(q.last)) + '</span></span>';
       el.setAttribute('aria-label', partName(p) + ': ' + p.title + '، أنهيت ' + q.done + ' من ' + q.total + ' أقسام');
       el.addEventListener('click', () => openPart(p.n));
@@ -150,64 +165,123 @@ function renderList() {
 }
 let listScroll = 0;
 
-/* ---------- one part ---------- */
-let blockEls = [], boxes = [];
+/* ---------- one part: a cover (ring of its pages, the pages listed in order) and a reader that shows one page at a
+   time, with a bar of pills, a "finished" button and a "next" button, the same as the lessons app's lesson pages ---------- */
+let vp = -1, blockEls = [];
 function applyRead() {
   const g = $('gram');
   if (R.rt === 'auto') g.removeAttribute('data-rt'); else g.setAttribute('data-rt', R.rt);
   const t = $('grbody'); t.style.setProperty('--gff', gff()[2]); t.style.setProperty('--gfs', gfs() + 'px'); t.style.setProperty('--gfw', gfw());
+  // dark page → the lessons app's dark accent colours
+  const m = /(\d+)[^\d]+(\d+)[^\d]+(\d+)/.exec(getComputedStyle(g).backgroundColor || '');
+  g.toggleAttribute('data-dk', !!m && (0.299 * m[1] + 0.587 * m[2] + 0.114 * m[3]) < 110);
 }
-function openPart(n) {
+const minsTxt = m => 'نحو ' + m + (m <= 10 ? ' دقائق' : ' دقيقة');
+function arc(a0, a1) {
+  const r = 48, f = a => [(r * Math.sin(a)).toFixed(2), (-r * Math.cos(a)).toFixed(2)];
+  const p = f(a0), q = f(a1), big = (a1 - a0) > Math.PI ? 1 : 0;
+  return 'M' + p[0] + ' ' + p[1] + ' A' + r + ' ' + r + ' 0 ' + big + ' 1 ' + q[0] + ' ' + q[1];
+}
+// one sentence to a line, as in the lessons app; a split that would cut a tag is joined back
+function spans(h) {
+  const parts = String(h).split(/(?<=[.؟!?])\s+/), out = [];
+  const open = x => ['b', 'span', 'i'].some(t => (x.match(new RegExp('<' + t + '[\\s>]', 'g')) || []).length !== (x.match(new RegExp('</' + t + '>', 'g')) || []).length);
+  for (const p of parts) { if (out.length && open(out[out.length - 1])) out[out.length - 1] += ' ' + p; else out.push(p); }
+  const ok = out.filter(x => x.trim());
+  return ok.length > 1 ? ok.map(x => '<span class="s">' + x + '</span>').join('') : h;
+}
+function blockHtml(b) {
+  if (b.k === 'h3') return '<h4>' + b.h + '</h4>';
+  if (b.k === 'en') return '<p class="en" dir="ltr">' + b.h + '</p>';
+  if (/^<b>[^<]*<\/b>:?$/.test(b.h)) return '<h4>' + b.h.replace(/<\/?b>/g, '').replace(/:$/, '') + '</h4>';
+  if (b.h.startsWith('أي باختصار')) return '<p class="key">' + spans(b.h) + '</p>';
+  if (/^تخيّ?ل/.test(b.h)) return '<p class="img-like">' + spans(b.h) + '</p>';
+  return '<p>' + spans(b.h) + '</p>';
+}
+function curPart() { return PARTS.find(x => x.n === view); }
+const isDone = (n, id) => !!(item(n).done || {})[id];
+function firstOpen(p) {
+  const pg = pagesOf(p), it = item(p.n);
+  if (it.pg != null && it.pg < pg.length && !isDone(p.n, pg[it.pg].id)) return it.pg;
+  const i = pg.findIndex(g => !isDone(p.n, g.id)); return i < 0 ? 0 : i;
+}
+function rowHtml(p, i, cls) {
+  const g = pagesOf(p)[i], d = isDone(p.n, g.id);
+  return '<button type="button" class="gt' + (d ? ' ok' : '') + (cls || '') + '" data-g="' + i + '"><span class="n">' + (d ? '✓' : (i + 1)) + '</span>' +
+    '<span class="gx"><b>' + g.name + '</b><small>' + esc(g.label) + '، ' + minsTxt(g.mins) + '</small></span><span class="ar" aria-hidden="true">‹</span></button>';
+}
+function openPart(n, page) {
   const p = PARTS.find(x => x.n === n); if (!p) return;
   if (view == null) listScroll = $('grscroll').scrollTop;
   leavePart(); view = n;
   const it = item(n); it.last = Date.now(); it.at = Date.now(); save();
-  const g = $('gram'); g.classList.add('reading'); applyRead();
-  $('grHead').textContent = partName(p); $('grToc').hidden = false; $('grAa').hidden = false;
-  const blk = b => b.k === 'h3' ? '<h4>' + b.h + '</h4>' : b.k === 'en' ? '<p class="en" dir="ltr">' + b.h + '</p>' : '<p>' + b.h + '</p>';
-  const out = ['<header class="gr-ph"><div class="no">' + (p.n ? partName(p) + ' من ' + (PARTS.length - 1) : esc(p.book || 'المقدمة')) + '</div><h2>' + p.th + '</h2></header>'];
-  p.lead.forEach(b => out.push(blk(b)));
-  p.secs.forEach(s => {
-    out.push('<h3 id="gs-' + s.id + '">' + s.t + '</h3>');
-    s.blocks.forEach(b => out.push(blk(b)));
-    out.push('<label class="gr-done"><input type="checkbox" data-sec="' + s.id + '"><span class="kt"></span></label>');
-  });
-  const i = PARTS.indexOf(p), prev = PARTS[i - 1], next = PARTS[i + 1];
-  out.push('<div class="cend">' + (prev ? '<button type="button" id="gPrev">' + partName(prev) + '</button>' : '<span></span>') +
-    (next ? '<button type="button" class="pri" id="gNext">' + partName(next) + ': التالي</button>' : '<button type="button" class="pri" id="gList">كل الأجزاء</button>') + '</div>');
-  const body = $('grbody'); body.innerHTML = '<article id="grtext">' + out.join('') + '</article>';
+  $('gram').classList.add('reading'); applyRead();
+  $('grHead').textContent = partName(p); $('grAa').hidden = false;
+  showPage(page == null ? -1 : page);
+}
+function showPage(i) {
+  const p = curPart(); if (!p) return;
+  const pg = pagesOf(p), N = pg.length, body = $('grbody'), it = item(p.n);
+  vp = i; blockEls = [];
+  if (i < 0) {
+    // the cover
+    $('grToc').hidden = true; $('grPills').hidden = true; $('grProg').style.width = '0%';
+    $('grHead').textContent = partName(p);
+    const cnt = pg.filter(g => isDone(p.n, g.id)).length, f = firstOpen(p), started = cnt > 0 || it.pg != null;
+    const gap = N > 1 ? 0.07 : 0, step = 2 * Math.PI / N;
+    let ring = '';
+    for (let k = 0; k < N; k++) ring += '<path d="' + arc(k * step + gap, (k + 1) * step - gap - (N === 1 ? 0.0001 : 0)) + '" fill="none" stroke="' + (isDone(p.n, pg[k].id) ? 'var(--g-done)' : 'rgba(255,255,255,.14)') + '" stroke-width="10" stroke-linecap="round"/>';
+    const k = PARTS.indexOf(p), prev = PARTS[k - 1], next = PARTS[k + 1];
+    body.className = 'gv2';
+    body.innerHTML = '<div class="g-console"><div class="c-top"><b dir="ltr">GRAMMAR</b><span>' + (p.n ? 'الجزء ' + p.n + ' من ' + (PARTS.length - 1) + (p.fam ? ' · ' + esc(String(p.fam).split(/:\s*/).pop()) : '') : 'المقدمة') + '</span></div>' +
+      '<div class="c-mid"><div class="g-ring"><svg viewBox="-60 -60 120 120" aria-hidden="true">' + ring + '</svg><div class="rc"><b>' + cnt + '/' + N + '</b><small>أنهيت</small></div></div><h2 class="c-title">' + p.th + '</h2></div>' +
+      '<button type="button" class="g-go" id="gGo"><span><small>' + (cnt === N ? 'أنهيت هذا الجزء كله، راجعه من البداية' : started ? 'تابع من حيث توقفت' : 'ابدأ الشرح') + '</small><b>' + pg[cnt === N ? 0 : f].name + '</b></span><i aria-hidden="true">‹</i></button></div>' +
+      '<div class="g-groups">' + pg.map((g, j) => rowHtml(p, j)).join('') + '</div>' +
+      '<div class="g-parts">' + (prev ? '<button type="button" id="gPrev"><small>السابق</small>' + partName(prev) + '</button>' : '<span></span>') +
+      (next ? '<button type="button" id="gNext"><small>التالي</small>' + partName(next) + '</button>' : '<button type="button" id="gList"><small>انتهت الأجزاء</small>كل الأجزاء</button>') + '</div>' +
+      '<p class="g-foot">تقدّمك محفوظ في حسابك.</p>';
+    $('gGo').onclick = () => showPage(cnt === N ? 0 : f);
+    body.querySelectorAll('.g-groups .gt').forEach(b => { b.onclick = () => showPage(+b.dataset.g); });
+    if (prev) $('gPrev').onclick = () => openPart(prev.n);
+    if (next) $('gNext').onclick = () => openPart(next.n);
+    if ($('gList')) $('gList').onclick = () => { leavePart(); renderList(); };
+    $('grscroll').scrollTop = 0;
+    return;
+  }
+  // one page
+  const g = pg[i], same = it.pg === i;
+  it.pg = i; it.at = Date.now(); if (!same) it.pp = 0; save();
+  $('grToc').hidden = false; $('grPills').hidden = false;
+  $('grHead').textContent = plainOf(g.name).replace(/\s+/g, ' ').trim();
+  body.className = 'gv2 rd';
+  body.innerHTML = '<article id="grtext"><h2><small>' + esc(g.label) + '، ' + minsTxt(g.mins) + '</small>' + g.name + '</h2>' + g.blocks.map(blockHtml).join('') + '</article>' +
+    '<button type="button" class="g-finish" id="gFin"></button><button type="button" class="g-next" id="gNx"></button>';
   blockEls = Array.from(body.querySelectorAll('#grtext > *'));
-  if (prev) $('gPrev').addEventListener('click', () => openPart(prev.n));
-  if (next) $('gNext').addEventListener('click', () => openPart(next.n));
-  if ($('gList')) $('gList').addEventListener('click', () => { leavePart(); renderList(); });
-  boxes = Array.from(body.querySelectorAll('.gr-done input'));
-  paintBoxes();
-  boxes.forEach(cb => cb.addEventListener('change', () => {
-    const it = item(n); it.done = it.done || {};
-    if (cb.checked) it.done[cb.dataset.sec] = true; else delete it.done[cb.dataset.sec];
-    it.at = Date.now(); paintBoxes(); save();
-    if (cb.checked) {
+  $('gFin').onclick = () => {
+    const d = item(p.n); d.done = d.done || {};
+    const on = !d.done[g.id]; if (on) d.done[g.id] = true; else delete d.done[g.id];
+    d.at = Date.now(); save(); paintPage();
+    if (on) {
       if (navigator.vibrate) navigator.vibrate(12);
-      const d = p.secs.filter(s => it.done[s.id]).length;
-      H.toast(d >= p.secs.length ? 'أنهيت ' + (p.n ? partName(p) : 'المقدمة') + ' كله' : 'أنهيت ' + d + ' من ' + p.secs.length + ' أقسام');
+      const n = pg.filter(x => isDone(p.n, x.id)).length;
+      H.toast(n >= N ? 'أنهيت ' + (p.n ? partName(p) : 'المقدمة') + ' كله' : 'أنهيت ' + n + ' من ' + N + ' أقسام');
     }
-  }));
-  // the reading place, back where it was left
+  };
+  $('gNx').onclick = () => { savePos(); showPage(i < N - 1 ? i + 1 : -1); };
+  paintPage();
   const sc = $('grscroll');
   requestAnimationFrame(() => {
-    const at = blockEls[Math.min(it.pos || 0, blockEls.length - 1)];
-    sc.scrollTop = it.pos > 0 && at ? at.offsetTop - 12 : 0;
+    const at = blockEls[Math.min(it.pp || 0, blockEls.length - 1)];
+    sc.scrollTop = same && it.pp > 0 && at ? at.offsetTop - 12 : 0;
     updateProg();
   });
 }
-function paintBoxes() {
-  if (view == null) return;
-  const done = item(view).done || {};
-  boxes.forEach(cb => {
-    cb.checked = !!done[cb.dataset.sec];
-    const lab = cb.closest('label'); lab.classList.toggle('on', cb.checked);
-    lab.querySelector('.kt').textContent = cb.checked ? 'أنهيت هذا القسم' : 'اضغط هنا حين تنهي هذا القسم';
-  });
+function paintPage() {
+  const p = curPart(); if (!p || vp < 0) return;
+  const pg = pagesOf(p), N = pg.length, d = isDone(p.n, pg[vp].id);
+  $('grPills').innerHTML = pg.map((g, k) => '<i class="' + (isDone(p.n, g.id) ? 'd' : k === vp ? 'c' : '') + '"></i>').join('');
+  const f = $('gFin'); f.classList.toggle('on', d); f.textContent = d ? 'أنهيت هذا القسم' : 'اضغط هنا حين تنهي هذا القسم';
+  $('gNx').innerHTML = vp < N - 1 ? '<small>التالي</small>' + pg[vp + 1].name : 'رجوع إلى غلاف ' + (p.n ? partName(p) : 'المقدمة');
 }
 function currentBlock() {
   const top = $('grscroll').scrollTop; let cur = 0;
@@ -215,30 +289,27 @@ function currentBlock() {
   return cur;
 }
 function updateProg() {
+  if (vp < 0) return;
   const sc = $('grscroll'), h = sc.scrollHeight - sc.clientHeight;
   $('grProg').style.width = (h > 0 ? Math.min(100, sc.scrollTop / h * 100) : 100).toFixed(1) + '%';
 }
 function savePos() {
-  if (view == null || !blockEls.length) return;
+  if (view == null || vp < 0 || !blockEls.length) return;
   const it = item(view), b = currentBlock();
-  if (it.pos !== b) { it.pos = b; it.at = Date.now(); save(); }
+  if (it.pp !== b) { it.pp = b; it.at = Date.now(); save(); }
 }
-function leavePart() { if (view != null) savePos(); blockEls = []; boxes = []; closeSheet(); }
+function leavePart() { if (view != null) savePos(); blockEls = []; vp = -1; closeSheet(); }
 
 /* ---------- sheets: sections of the part, reading look ---------- */
 function openSheet(html) { $('sheet').innerHTML = html; $('sheet').hidden = false; $('scrim').hidden = false; }
 function closeSheet() { $('sheet').hidden = true; $('scrim').hidden = true; }
 function tocSheet() {
-  const p = PARTS.find(x => x.n === view); if (!p) return;
-  const done = item(view).done || {};
-  openSheet('<h3>أقسام ' + (p.n ? partName(p) : 'المقدمة') + '</h3><ul class="toc gr-toc">' + p.secs.map((s, i) =>
-    '<li><button type="button" data-s="' + s.id + '"><span class="n num">' + (i + 1) + '</span><span class="tt">' + s.t + '</span>' + (done[s.id] ? '<span class="ck">✓</span>' : '') + '</button></li>').join('') + '</ul>');
-  $('sheet').querySelectorAll('.gr-toc button').forEach(b => { b.onclick = () => {
-    closeSheet(); const el = document.getElementById('gs-' + b.dataset.s); if (el) $('grscroll').scrollTop = el.offsetTop - 12;
-  }; });
+  const p = curPart(); if (!p) return;
+  openSheet('<h3>أقسام ' + (p.n ? partName(p) : 'المقدمة') + '</h3><div class="gv2 g-tocl">' + pagesOf(p).map((g, i) => rowHtml(p, i, i === vp ? ' cur' : '')).join('') + '</div>');
+  $('sheet').querySelectorAll('.gt').forEach(b => { b.onclick = () => { closeSheet(); savePos(); showPage(+b.dataset.g); }; });
 }
 function keepPlace(fn) {
-  const b = currentBlock(); fn();
+  const b = currentBlock(); fn(); if (vp < 0) return;
   requestAnimationFrame(() => { const el = blockEls[b]; if (el) $('grscroll').scrollTop = el.offsetTop - 12; });
 }
 function lookSheet() {
