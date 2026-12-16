@@ -4,6 +4,7 @@ import { createStore } from './store.js';
 import { initSpeak, setSpeakData } from './speak.js';
 import { drawGoal } from './goalcard.js';
 import { initWrite, setWriteData } from './write.js';
+import { initGrammar, setGrammarData, grammarOpen } from './grammar.js';
 import { startSync, stopSync, flushSync } from './progress.js';
 import { dayKey } from './day.js';
 
@@ -77,7 +78,7 @@ async function start() {
     watchState();
     startSync(store);
     await refreshLibrary();
-    loadSpeaking(); loadWriting();
+    loadSpeaking(); loadWriting(); loadGrammar();
   });
 }
 let stateErr = false;
@@ -95,8 +96,11 @@ async function loadSpeaking() {
 async function loadWriting() {
   try { setWriteData(await store.loadWriting()); } catch (e) { setWriteData(null, 'error'); }
 }
+async function loadGrammar() {
+  try { setGrammarData(await store.loadGrammar()); } catch (e) { setGrammarData(null, 'error'); }
+}
 function showSignedOut(msg) {
-  user = null; LIB = null; stopSync(); setSpeakData(null, 'out'); setWriteData(null, 'out');
+  user = null; LIB = null; stopSync(); setSpeakData(null, 'out'); setWriteData(null, 'out'); setGrammarData(null, 'out');
   $('signin').hidden = false; $('accIn').hidden = true; setSync('local');
   $('contWrap').hidden = true;
   shelfLevel = null; shelfHead('الروايات', '', false); $('shelf').classList.remove('levels');
@@ -251,7 +255,7 @@ $('impFile').addEventListener('change', async e => {
 });
 // a book file's text pasted anywhere in the app (e.g. copied on a computer) imports it too
 document.addEventListener('paste', e => {
-  if (!user || readerBook || !document.getElementById('write').hidden) return;
+  if (!user || readerBook || !document.getElementById('write').hidden || grammarOpen()) return;
   const t = e.clipboardData && e.clipboardData.getData('text');
   if (!t || t.charAt(0) !== '{' || t.indexOf('"kais-library-') < 0) return;
   e.preventDefault(); importText(t);
@@ -266,6 +270,16 @@ async function importText(text) {
     if (!Array.isArray(data.days) || !data.days.length) { say('ملف مواضيع الكتابة ناقص.'); return; }
     try { say('جارٍ رفع مواضيع الكتابة…'); await store.importWriting(data); await loadWriting(); say('أُضيفت مواضيع الكتابة إلى حسابك.'); }
     catch (x) { say('تعذّر رفع مواضيع الكتابة (' + ((x && x.code) || 'خطأ') + '). أعد المحاولة والاتصال جيد.'); }
+    return;
+  }
+  if (data && data.type === 'kais-library-grammar') {
+    const okp = p => p && typeof p.n === 'number' && p.title && Array.isArray(p.secs) && Array.isArray(p.lead);
+    if (!Array.isArray(data.parts) || !data.parts.length || !data.parts.every(okp)) { say('ملف دروس القواعد ناقص.'); return; }
+    try {
+      say('جارٍ رفع دروس القواعد…');
+      await store.importGrammar(data, step => say('جارٍ رفع دروس القواعد: ' + step));
+      await loadGrammar(); say('أُضيفت دروس القواعد إلى حسابك.');
+    } catch (x) { say('تعذّر رفع دروس القواعد (' + ((x && x.code) || 'خطأ') + '). أعد المحاولة والاتصال جيد.'); }
     return;
   }
   if (data && data.type === 'kais-library-speaking') {
@@ -496,4 +510,5 @@ if ('serviceWorker' in navigator) {
 
 initSpeak({ toast, chime });
 initWrite({ toast, chime });
+initGrammar({ toast });
 start();

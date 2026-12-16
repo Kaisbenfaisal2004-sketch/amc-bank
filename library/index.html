@@ -70,6 +70,14 @@
     </button>
   </section>
 
+  <section id="grWrap">
+    <div class="sec-h"><h2>القواعد</h2><span id="grCount"></span></div>
+    <button class="card spk" id="grOpen">
+      <span class="ic" id="grIc"></span>
+      <span class="t"><b>دروس قواعد الإنجليزية بالعربية</b><span id="grSub"></span><span class="pbar"><u id="grBar"></u></span></span>
+    </button>
+  </section>
+
   <section>
     <div class="sec-h"><h2>إحصائياتي</h2></div>
     <div class="stats">
@@ -88,7 +96,7 @@
     <div id="accIn" hidden>
       <div class="row acc"><span class="tip">الحساب: <b id="accWho" dir="ltr"></b></span><button class="link" id="sOut">خروج</button></div>
       <div class="row">
-        <span>إضافة رواية أو أسئلة أو مواضيع</span>
+        <span>إضافة رواية أو أسئلة أو مواضيع أو دروس</span>
         <label class="btn ghost small" for="impFile">اختر الملف</label>
         <input type="file" id="impFile" accept=".json,application/json" hidden>
       </div>
@@ -139,6 +147,17 @@
     <div dir="ltr"><b class="num" id="wpTime"></b></div>
     <button class="pp" id="wpPP" type="button"></button>
   </div>
+</div>
+
+<div id="gram" hidden>
+  <div class="rbar">
+    <button class="ib" id="grBack" aria-label="رجوع"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 6l6 6-6 6"/></svg></button>
+    <div class="rt" id="grHead">القواعد</div>
+    <button class="ib" id="grToc" aria-label="أقسام الجزء" hidden><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M4 6h16M4 12h16M4 18h10"/></svg></button>
+    <button class="ib" id="grAa" aria-label="شكل القراءة" hidden><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 19l5-14 5 14M5 14h6"/><path d="M15 19l3.5-9 3.5 9M16.2 16h4.6"/></svg></button>
+    <div class="rprog"><u id="grProg"></u></div>
+  </div>
+  <div id="grscroll"><div id="grbody"></div></div>
 </div>
 
 <div id="scrim" class="scrim" hidden></div>

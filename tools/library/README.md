@@ -21,3 +21,11 @@ document, so they never appear on the shelf). Load or update them with an import
 ## Writing practice topics
 365 essay topics (IELTS Task 2 style) live in Firestore at `library/_writing/parts/all`, added with an import
 file of type `kais-library-writing`. Drafts, finished days and timer use stay on the device.
+
+## Grammar lessons
+The Arabic grammar teaching book (an introduction and 25 parts) lives in Firestore at
+`library/_grammar/parts/{00..25}`, one document per part, laid out in the app like the lessons app
+(parts grouped by family, a ring and beads per part, a "finished" toggle per section).
+1. `python3 -I make_grammar.py "قواعد اللغة الإنجليزية.md" "Grammar - import.json"` (keep the JSON outside this repo).
+2. In the app: sign in → «إضافة رواية أو أسئلة أو مواضيع أو دروس» → choose the file. Re-importing replaces all parts.
+Finished sections and the reading place sync through `library/_progress/parts/grammar`.

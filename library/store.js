@@ -6,7 +6,8 @@
 //   users/{uid}/reading/state        → { v, goal, goalAt, days:{date:secs}, books:{id:{...}}, prefs }
 //   library/_speaking/parts/{p1,p2,p3} → speaking questions (no header doc, so it never shows up as a book)
 //   library/_writing/parts/all        → { version, themes, days:[{n,ph,ty,th,p}] } essay topics for the year
-//   library/_progress/parts/{speak,write} → speaking and writing progress and drafts (see progress.js)
+//   library/_grammar/parts/{NN}      → { n, title, fam, lead, secs:[{id,t,blocks}], version } grammar lessons, one per part
+//   library/_progress/parts/{speak,write,grammar} → speaking, writing and grammar progress (see progress.js)
 // Firestore keeps a copy on the device (persistent cache), so books and progress work offline.
 import { firebaseConfig } from '../config.js';
 
@@ -96,6 +97,26 @@ export async function createStore() {
     },
     async importWriting(data) {
       await Promise.race([fb.setDoc(fb.doc(db, 'library', '_writing', 'parts', 'all'), { version: data.version || '', themes: data.themes || {}, days: data.days }), timeout(90000)]);
+    },
+
+    // grammar lessons: one document per part, beside the books, under the same owner-only rule
+    async loadGrammar() {
+      const s = await readDocs(fb.collection(db, 'library', '_grammar', 'parts'), false);
+      const out = {}; s.docs.forEach(d => { out[d.id] = d.data(); });
+      return out;
+    },
+    async importGrammar(data, onStep) {
+      // a few parts per batch, well under Firestore's request limit; parts left over from an older import are removed
+      const ids = data.parts.map(p => String(p.n).padStart(2, '0'));
+      for (let i = 0; i < data.parts.length; i += 6) {
+        const bt = fb.writeBatch(db);
+        data.parts.slice(i, i + 6).forEach((p, j) => bt.set(fb.doc(db, 'library', '_grammar', 'parts', ids[i + j]), p));
+        onStep && onStep(Math.min(data.parts.length, i + 6) + '/' + data.parts.length);
+        await Promise.race([bt.commit(), timeout(90000)]);
+      }
+      const old = await fb.getDocs(fb.collection(db, 'library', '_grammar', 'parts'));
+      const extra = old.docs.filter(d => !ids.includes(d.id));
+      if (extra.length) { const bt = fb.writeBatch(db); extra.forEach(d => bt.delete(d.ref)); await Promise.race([bt.commit(), timeout(60000)]); }
     },
 
     // speaking and writing progress, one document per section
