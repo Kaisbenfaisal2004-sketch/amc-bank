@@ -13,6 +13,8 @@ import argparse, html as H, json, os, re
 ap = argparse.ArgumentParser()
 ap.add_argument('md'); ap.add_argument('out')
 ap.add_argument('--subject', required=True); ap.add_argument('--id-prefix', required=True); ap.add_argument('--tag', default='AMC')
+ap.add_argument('--figs', help='JSON list of {part, heading, file, caption, credit}: a picture at the top of that page, '
+                'shown as lesson-img:iNN; the picture itself is added at upload time (index.json lists name -> file)')
 a = ap.parse_args()
 TPL = open(os.path.join(os.path.dirname(os.path.abspath(__file__)), 'md_template.html'), encoding='utf-8').read()
 lines = open(a.md, encoding='utf-8').read().replace('\r\n', '\n').split('\n')
@@ -101,6 +103,7 @@ for raw in lines:
     (cur['groups'][-1]['lines'] if cur['groups'] else cur['intro']).append(raw)
 assert not maps, ('map after the last part', [x['title'] for x in maps])
 
+FIGS = json.load(open(a.figs, encoding='utf-8')) if a.figs else []
 os.makedirs(a.out, exist_ok=True)
 index, total = [], len(lessons)
 for L in lessons:
@@ -110,7 +113,15 @@ for L in lessons:
     if pre or intro.strip():
         body = pre + ('<h3>هذا الجزء</h3>' if pre and intro.strip() else '') + intro
         pages.append(('قبل أن نبدأ', 'خريطة الطريق', body))
-    for g in L['groups']: pages.append((g['label'], g['name'], render(g['lines'])))
+    want = [f for f in FIGS if f['part'] == L['n']]; names = {}
+    for g in L['groups']:
+        figs = ''
+        for f in want:
+            if f['heading'] == g['name']:
+                nm = names.setdefault(f['file'], 'i%02d' % (len(names) + 1)); f['used'] = True
+                figs += (f'<figure class="fig"><img src="lesson-img:{nm}" alt="{H.escape(f["caption"])}" loading="lazy">'
+                         f'<figcaption>{inline(f["caption"])}<small>{H.escape(f["credit"])}</small></figcaption></figure>')
+        pages.append((g['label'], g['name'], figs + render(g['lines'])))
     html_pages = []
     for k, (lab, nm, body) in enumerate(pages):
         G.append({'label': lab, 'name': inline(nm), 'mins': max(2, round(words(body) / 110))})
@@ -126,7 +137,8 @@ for L in lessons:
     fn = f'{L["n"]:02d}.html'
     open(os.path.join(a.out, fn), 'w', encoding='utf-8').write(out)
     index.append({'file': fn, 'id': lid, 'order': L['n'], 'title': f'Part {L["n"]} {L["title"]}', 'sections': len(pages),
-                  'words': sum(words(p[2]) for p in pages)})
+                  'words': sum(words(p[2]) for p in pages), 'figs': {v: k for k, v in names.items()}})
     print(lid, len(pages), 'pages', index[-1]['words'], 'words', len(out) // 1024, 'KB')
 assert [x['order'] for x in index] == list(range(1, total + 1)), 'parts out of order or missing'
+assert all(f.get('used') for f in FIGS), ('picture with no matching page', [f['heading'] for f in FIGS if not f.get('used')])
 json.dump(index, open(os.path.join(a.out, 'index.json'), 'w', encoding='utf-8'), ensure_ascii=False, indent=1)
