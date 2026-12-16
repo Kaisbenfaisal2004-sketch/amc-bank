@@ -292,12 +292,12 @@ button:focus-visible,a:focus-visible,input:focus-visible{outline:2px solid var(-
 
 /* Grammar lessons: a home card and a full-screen sheet — the parts grouped by family with a ring and one bead per
    section (same layout as the lessons app), and a right-to-left reading view with a "finished" toggle per section. */
-#gram{position:fixed;inset:0;z-index:20;background:var(--bg);color:var(--fg);display:flex;flex-direction:column;--r-line:var(--line);--r-fg:var(--fg);--r-bg:var(--bg);--r-muted:var(--muted);--r-gl:var(--accent)}
+#gram{position:fixed;inset:0;z-index:20;background:var(--bg);color:var(--fg);display:flex;flex-direction:column}
+#gram:not(.reading){--r-line:var(--line);--r-fg:var(--fg);--r-bg:var(--bg);--r-muted:var(--muted);--r-gl:var(--accent)}
 #gram[hidden]{display:none!important}
 #gram .rt{font-size:.95rem;color:var(--fg);font-weight:600}
-#gram.reading{background:var(--r-bg);color:var(--r-fg);--r-bg:#ffffff;--r-fg:#000000;--r-muted:#6b6b6b;--r-line:#e6e6e6;--r-gl:#1d4f91}
-@media (prefers-color-scheme: dark){:root:not([data-theme="light"]) #gram.reading{--r-bg:#121518;--r-fg:#f2f3f4;--r-muted:#8e979f;--r-line:#2a3036;--r-gl:#9cc0f0}}
-:root[data-theme="dark"] #gram.reading{--r-bg:#121518;--r-fg:#f2f3f4;--r-muted:#8e979f;--r-line:#2a3036;--r-gl:#9cc0f0}
+/* the page colours come from :root (they follow the app theme), like the novels reader; a chosen colour overrides them here */
+#gram.reading{background:var(--r-bg);color:var(--r-fg)}
 #gram.reading[data-rt="light"]{--r-bg:#ffffff;--r-fg:#000000;--r-muted:#6b6b6b;--r-line:#e6e6e6;--r-gl:#1d4f91}
 #gram.reading[data-rt="sepia"]{--r-bg:#f2e8d5;--r-fg:#1e140a;--r-muted:#7d6a52;--r-line:#ddcfb4;--r-gl:#7a4a12}
 #gram.reading[data-rt="dark"]{--r-bg:#0e1012;--r-fg:#f2f3f4;--r-muted:#878f96;--r-line:#262b30;--r-gl:#9cc0f0}
