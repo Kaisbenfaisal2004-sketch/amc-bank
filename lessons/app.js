@@ -185,7 +185,7 @@ function renderMonitor(all, q) {
   monitorKey = key;
   mon.classList.toggle('empty', !recent);
   mon.innerHTML =
-    '<div class="lbl">' + (recent ? 'آخر ما فتحته في ' + esc(subjName(m.subject)) : 'لم تبدأ بعد') + '</div>' +
+    '<div class="lbl">' + (recent ? 'آخر ما فتحته في ' + subjHTML(m.subject) : 'لم تبدأ بعد') + '</div>' +
     '<div class="ttl">' + esc(m.title) + '</div>' +
     '<div class="sub">' + (recent ? (p.done === p.total && p.total ? 'أنهيت كل الأقسام' : 'أنهيت <b>' + p.done + '</b> من ' + p.total + ' أقسام') + '، آخر فتح ' + ago(p.last) : (p.total ? p.total + ' أقسام تنتظرك' : '')) + '</div>' +
     '<a class="go" href="lesson.html?id=' + encodeURIComponent(m.id) + '">' + (recent ? 'تابع' : 'ابدأ') + '</a>' +
@@ -206,10 +206,11 @@ function lessonRow(m) {
   return el;
 }
 // subjects as tiles on the home page; a tile opens that subject's lessons in order.
-// The 20 lessons first added under «OBGYN» show as «صحة المرأة القديم»; the new set leads the list.
-const NAMES = { OBGYN: 'صحة المرأة القديم' };
+// Subjects show by English names (NAMES); the 20 lessons first added under «OBGYN» are Women's Health (Old), and the new set leads the list.
+const NAMES = { 'صحة المرأة الجديد': "Women's Health (New)", OBGYN: "Women's Health (Old)", 'طب الأطفال': 'Paediatrics' };
 const FIRST = ['صحة المرأة الجديد', 'OBGYN'];
 const subjName = s => NAMES[s] || s || 'شروح';
+const subjHTML = s => '<bdi>' + esc(subjName(s)) + '</bdi>';   // an English name keeps its own direction inside the Arabic page
 const subjRank = s => { const i = FIRST.indexOf(s); return i < 0 ? FIRST.length : i; };
 let openSubj = null;
 // remembered for this visit, so coming back from a lesson lands in the same subject's list
@@ -230,7 +231,7 @@ function subjTile(subject, items) {
   el.innerHTML = '<span class="ring" aria-hidden="true"><svg viewBox="0 0 52 52"><circle class="tr" cx="26" cy="26" r="22" fill="none" stroke-width="5"/>' +
     '<circle class="pr" cx="26" cy="26" r="22" fill="none" stroke-width="5" stroke-linecap="round" stroke-dasharray="' + C + '" stroke-dashoffset="' + C + '" data-to="' + (C * (1 - pct / 100)).toFixed(1) + '"/></svg>' +
     '<b>' + pct + '%</b></span>' +
-    '<span><div class="t">' + esc(subjName(subject)) + '</div>' +
+    '<span><div class="t">' + subjHTML(subject) + '</div>' +
     '<div class="meta">' + nLessons(items.length) + (done ? '، أنهيت ' + done : '') + '</div></span>';
   el.setAttribute('aria-label', subjName(subject) + '، ' + nLessons(items.length));
   el.addEventListener('click', () => { setSubj(subject); history.pushState({ subj: subject }, ''); renderHome(); scrollTo(0, 0); });
@@ -253,7 +254,7 @@ function renderHome() {
     if (!shown.length) { L.innerHTML = '<div class="empty">لا شيء يطابق البحث.</div>'; return; }
     for (const g of shown) {
       const sec = document.createElement('section'); sec.className = 'subj';
-      sec.innerHTML = '<h2><small>' + nLessons(g.items.length) + '</small>' + esc(subjName(g.subject)) + '</h2>';
+      sec.innerHTML = '<h2><small>' + nLessons(g.items.length) + '</small>' + subjHTML(g.subject) + '</h2>';
       sec.appendChild(lessonRows(g.items)); L.appendChild(sec);
     }
   } else if (!cur) {
@@ -265,7 +266,7 @@ function renderHome() {
   } else {
     const g = cur;
     const sec = document.createElement('section'); sec.className = 'subj';
-    sec.innerHTML = '<div class="subj-top"><button type="button" class="link" id="subjBack">→ كل المواد</button></div><h2><small>' + nLessons(g.items.length) + '</small>' + esc(subjName(g.subject)) + '</h2>';
+    sec.innerHTML = '<div class="subj-top"><button type="button" class="link" id="subjBack">→ كل المواد</button></div><h2><small>' + nLessons(g.items.length) + '</small>' + subjHTML(g.subject) + '</h2>';
     sec.appendChild(lessonRows(g.items)); L.appendChild(sec);
     sec.querySelector('#subjBack').addEventListener('click', () => history.back());
   }
@@ -283,7 +284,7 @@ function fillDelete() {
   const sel = $('delSel'); if (!sel || !LIST) return;
   const keep = sel.value;
   sel.innerHTML = '<option value="">اختر الشرح</option>' + sorted()
-    .map(m => '<option value="' + m.id + '">' + (m.subject ? subjName(m.subject) + ' · ' : '') + String(m.title || m.id).replace(/</g, '&lt;') + '</option>').join('');
+    .map(m => '<option value="' + m.id + '">' + (m.subject ? '\u2068' + subjName(m.subject) + '\u2069 · ' : '') + String(m.title || m.id).replace(/</g, '&lt;') + '</option>').join('');
   sel.value = keep;
 }
 let delArmed = null;
