@@ -2,6 +2,7 @@
 // also on iPhone). The page comes from Firestore's on-device copy, so it opens without internet once it was kept.
 // Progress (finished sections, reading place) is saved on the device and synced to the account, like the home page.
 import { createStore } from './store.js';
+import { getPage as storedPage, putPage } from './pages.js';
 import { THEMES, getTheme, setTheme, applyTheme } from './theme.js';
 
 applyTheme();
@@ -51,12 +52,10 @@ let applyTicks = function () {
 
 async function getPage(meta) {
   const ver = lsGet(LS_VER, {}), cached = ver[id] === meta.version;
-  let html = await store.loadParts(meta, cached);
-  const imgs = await store.loadImages(meta, cached);
-  // large videos or sounds come in pieces; put each back together
-  for (const [n, pieces] of Object.entries(meta.joins || {})) imgs[n] = pieces.map(p => imgs[p] || '').join('');
+  const html = await store.getPage(meta, cached);
   if (!cached && navigator.onLine) { ver[id] = meta.version; lsSet(LS_VER, ver); }
-  return html.replace(/lesson-img:([A-Za-z0-9_-]+)/g, (m, n) => imgs[n] || '');
+  putPage(id, meta.version, html);
+  return html;
 }
 
 // put the lesson's own page in place of this one, and run its scripts
@@ -318,28 +317,39 @@ function wire() {
   addEventListener('online', push);
 }
 
+function show(html) {
+  mount(html);
+  mediaToBlobs();
+  wire();
+  applyTheme();
+}
+
 async function start() {
   if (!id) { home(); return; }
+  // the ready copy kept on this device opens at once, without waiting for Firebase
+  let list = lsGet(LS_LIST, null), meta = list && list.find(l => l.id === id), shown = false;
+  if (meta) { const ready = await storedPage(id, meta.version); if (ready) { show(ready); shown = true; } }
   try { store = await createStore(); } catch (e) { store = null; }
-  if (!store) { say('تعذّر فتح الشرح. أعد فتح التطبيق وأنت متصل بالإنترنت مرة واحدة.<br><a href="./">رجوع</a>'); return; }
+  if (!store) { if (!shown) say('تعذّر فتح الشرح. أعد فتح التطبيق وأنت متصل بالإنترنت مرة واحدة.<br><a href="./">رجوع</a>'); return; }
   let opened = false;
   store.onUser(async u => {
     user = u;
-    if (!u) { if (!opened) say('سجّل الدخول أولًا من الصفحة الرئيسية.<br><a href="./">رجوع</a>'); return; }
+    if (!u) { if (!shown) say('سجّل الدخول أولًا من الصفحة الرئيسية.<br><a href="./">رجوع</a>'); return; }
     if (opened) return; opened = true;
     // push once when the account first answers; pushing on every server snapshot made each write trigger the next one
     let firstServer = false;
     store.watchState((data, meta) => { if (data) merge(data); if (meta && !meta.fromCache && !meta.error && !firstServer) { firstServer = true; push(); } });
-    let list = lsGet(LS_LIST, null), meta = list && list.find(l => l.id === id);
+    if (shown) return;
     if (!meta) { try { list = await store.listLessons(); lsSet(LS_LIST, list); meta = list.find(l => l.id === id); } catch (e) {} }
     if (!meta) { say('لم أجد هذا الشرح.<br><a href="./">رجوع</a>'); return; }
     let html;
     try { html = await getPage(meta); }
-    catch (e) { say((navigator.onLine ? 'تعذّر فتح الشرح. أعد المحاولة بعد قليل.' : 'هذا الشرح لم يُحفظ على هذا الجهاز بعد. افتحه مرة وأنت متصل بالإنترنت.') + '<br><a href="./">رجوع</a>'); return; }
-    mount(html);
-    mediaToBlobs();
-    wire();
-    applyTheme();
+    catch (e) {
+      // an older copy kept on this device is better than nothing
+      html = await storedPage(id, null);
+      if (!html) { say((navigator.onLine ? 'تعذّر فتح الشرح. أعد المحاولة بعد قليل.' : 'هذا الشرح لم يُحفظ على هذا الجهاز بعد. افتحه مرة وأنت متصل بالإنترنت.') + '<br><a href="./">رجوع</a>'); return; }
+    }
+    show(html);
   });
 }
 start();

@@ -25,11 +25,27 @@ export async function createStore() {
   // server first when online (with a time limit), device copy otherwise
   async function readDocs(ref, preferCache) {
     if (!auth.currentUser) throw Object.assign(new Error('signed out'), { code: 'unauthenticated' });
+    // the device copy can be slow or stuck on some computers, so it gets a time limit too
+    const fromCache = () => Promise.race([fb.getDocsFromCache(ref), timeout(10000)]);
     if (preferCache || !navigator.onLine) {
-      try { const s = await fb.getDocsFromCache(ref); if (!s.empty || !navigator.onLine) return s; } catch (e) { if (!navigator.onLine) throw e; }
+      try { const s = await fromCache(); if (!s.empty || !navigator.onLine) return s; } catch (e) { if (!navigator.onLine) throw e; }
     }
-    try { return await Promise.race([fb.getDocs(ref), timeout(20000)]); }
-    catch (e) { if (denied(e)) throw e; return fb.getDocsFromCache(ref); }
+    try { return await Promise.race([fb.getDocs(ref), timeout(25000)]); }
+    catch (e) { if (denied(e)) throw e; return fromCache(); }
+  }
+  async function loadParts(meta, preferCache) {
+    const s = await readDocs(fb.collection(db, 'lessons', meta.id, 'parts'), preferCache);
+    const parts = s.docs.map(d => d.data()).sort((a, b) => a.index - b.index);
+    if (parts.length !== meta.parts) throw Object.assign(new Error('incomplete'), { code: 'incomplete' });
+    return parts.map(p => p.html).join('');
+  }
+  async function loadImages(meta, preferCache) {
+    const out = {};
+    if (!meta.images || !meta.images.length) return out;
+    const s = await readDocs(fb.collection(db, 'lessons', meta.id, 'images'), preferCache);
+    s.docs.forEach(d => { out[d.id] = d.data().data; });
+    if (meta.images.some(n => !out[n])) throw Object.assign(new Error('incomplete'), { code: 'incomplete' });
+    return out;
   }
 
   return {
@@ -42,19 +58,13 @@ export async function createStore() {
       const s = await readDocs(fb.collection(db, 'lessons'), false);
       return s.docs.map(d => Object.assign({ id: d.id }, d.data()));
     },
-    async loadParts(meta, preferCache) {
-      const s = await readDocs(fb.collection(db, 'lessons', meta.id, 'parts'), preferCache);
-      const parts = s.docs.map(d => d.data()).sort((a, b) => a.index - b.index);
-      if (parts.length !== meta.parts) throw Object.assign(new Error('incomplete'), { code: 'incomplete' });
-      return parts.map(p => p.html).join('');
-    },
-    async loadImages(meta, preferCache) {
-      const out = {};
-      if (!meta.images || !meta.images.length) return out;
-      const s = await readDocs(fb.collection(db, 'lessons', meta.id, 'images'), preferCache);
-      s.docs.forEach(d => { out[d.id] = d.data().data; });
-      if (meta.images.some(n => !out[n])) throw Object.assign(new Error('incomplete'), { code: 'incomplete' });
-      return out;
+    loadParts, loadImages,
+    // the whole lesson page, ready to show: its pieces joined, pictures put back in place
+    async getPage(meta, preferCache) {
+      const [html, imgs] = await Promise.all([loadParts(meta, preferCache), loadImages(meta, preferCache)]);
+      // large videos or sounds come in pieces; put each back together
+      for (const [n, pieces] of Object.entries(meta.joins || {})) imgs[n] = pieces.map(p => imgs[p] || '').join('');
+      return html.replace(/lesson-img:([A-Za-z0-9_-]+)/g, (m, n) => imgs[n] || '');
     },
     // one lesson = pieces of the page + one document per picture; the header goes last,
     // so a half-finished import never shows up as a lesson

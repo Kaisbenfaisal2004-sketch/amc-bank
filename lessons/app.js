@@ -2,6 +2,7 @@
 // progress is kept in localStorage and synced to the owner's Firebase account whenever the internet is available.
 import { createStore } from './store.js';
 import { applyTheme } from './theme.js';
+import { hasPage, putPage, deletePage, prunePages, clearPages } from './pages.js';
 
 const $ = id => document.getElementById(id);
 const esc = s => String(s == null ? '' : s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
@@ -58,7 +59,7 @@ async function start() {
   if (!store) { showSignedOut('تعذّر تشغيل الحفظ في الحساب. أعد فتح التطبيق وأنت متصل بالإنترنت مرة واحدة.'); return; }
   store.onUser(async u => {
     user = u;
-    if (!u) { showSignedOut(); return; }
+    if (!u) { clearPages(); showSignedOut(); return; }
     $('signin').hidden = true; $('accIn').hidden = false; $('accWho').textContent = u.email || '';
     watchState();
     await refreshList();
@@ -100,7 +101,7 @@ $('sReset').addEventListener('click', async () => {
   catch (x) { err.textContent = 'تعذّر الإرسال. تأكد من البريد والاتصال.'; }
   err.hidden = false;
 });
-$('sOut').addEventListener('click', async () => { await push(); try { await store.signOut(); } catch (e) {} });
+$('sOut').addEventListener('click', async () => { await push(); try { await store.signOut(); } catch (e) {} clearPages(); });
 
 /* ---------- list of lessons ---------- */
 let LIST = null; const PAGES = {};
@@ -126,11 +127,18 @@ async function prefetch() {
   if (prefetching || !navigator.onLine || !LIST || !store || !user) return;
   prefetching = true;
   const ver = lsGet(LS_VER, {});
-  for (const m of LIST) {
-    if (ver[m.id] === m.version) continue;
-    try { await store.loadParts(m, false); await store.loadImages(m, false); ver[m.id] = m.version; lsSet(LS_VER, ver); delete PAGES[m.id]; }
-    catch (e) {}
+  // each lesson is also kept as one ready page, so it opens at once (pages.js)
+  for (const m of LIST.slice()) {
+    if (!user) break;
+    if (await hasPage(m.id, m.version)) continue;
+    try {
+      const html = await store.getPage(m, ver[m.id] === m.version);
+      if (!user) break;
+      await putPage(m.id, m.version, html);
+      ver[m.id] = m.version; lsSet(LS_VER, ver); delete PAGES[m.id];
+    } catch (e) {}
   }
+  if (user && LIST) await prunePages(LIST.map(m => m.id));
   prefetching = false;
 }
 window.addEventListener('online', () => { prefetch(); push(); });
@@ -299,7 +307,7 @@ $('delBtn').addEventListener('click', async () => {
   try {
     msg.textContent = 'جارٍ حذف «' + name + '»…';
     await store.deleteLesson(id, step => { msg.textContent = 'جارٍ حذف «' + name + '»: ' + step; });
-    const ver = lsGet(LS_VER, {}); delete ver[id]; lsSet(LS_VER, ver); delete PAGES[id];
+    const ver = lsGet(LS_VER, {}); delete ver[id]; lsSet(LS_VER, ver); delete PAGES[id]; deletePage(id);
     msg.textContent = 'حُذف «' + name + '».';
   } catch (x) { msg.textContent = 'تعذّر الحذف (' + ((x && x.code) || 'خطأ') + '). أعد المحاولة.'; }
   await refreshList();
@@ -325,7 +333,7 @@ async function importText(text) {
     try {
       say(pre + 'جارٍ رفع «' + L.meta.title + '»…');
       await store.importLesson(L, step => say(pre + 'جارٍ رفع «' + L.meta.title + '»: ' + step));
-      const ver = lsGet(LS_VER, {}); delete ver[L.id]; lsSet(LS_VER, ver); delete PAGES[L.id];
+      const ver = lsGet(LS_VER, {}); delete ver[L.id]; lsSet(LS_VER, ver); delete PAGES[L.id]; deletePage(L.id);
       done.push(L.meta.title);
     } catch (x) {
       say(pre + 'تعذّر رفع «' + L.meta.title + '» (' + ((x && x.code) || 'خطأ') + '). أُضيف قبله ' + done.length + '. أعد المحاولة والاتصال جيد.');
