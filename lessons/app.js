@@ -206,8 +206,8 @@ function lessonRow(m) {
   return el;
 }
 // subjects as tiles on the home page; a tile opens that subject's lessons in order.
-// Subjects show by English names (NAMES); the 20 lessons first added under «OBGYN» are Women's Health (Old), and the new set leads the list.
-const NAMES = { 'صحة المرأة الجديد': "Women's Health (New)", OBGYN: "Women's Health (Old)", 'طب الأطفال': 'Paediatrics' };
+// Subjects show by English names (NAMES); the 20 lessons first added under «OBGYN» are Women's Health (Old), and the current set («صحة المرأة الجديد») shows as Women's Health and leads the list.
+const NAMES = { 'صحة المرأة الجديد': "Women's Health", OBGYN: "Women's Health (Old)", 'طب الأطفال': 'Paediatrics' };
 const FIRST = ['صحة المرأة الجديد', 'OBGYN'];
 const subjName = s => NAMES[s] || s || 'شروح';
 const subjHTML = s => '<bdi>' + esc(subjName(s)) + '</bdi>';   // an English name keeps its own direction inside the Arabic page
