@@ -240,7 +240,20 @@ function wireBar() {
   document.addEventListener('click', e => { if (e.target.closest && e.target.closest('.gt,.go,.jump button,#next,#toc button,#toc a')) setTimeout(() => bar.classList.remove('kHide'), 50); });
 }
 
+// «أنهيت هذه المجموعة» ticks a small hidden switch near the top of the page (for the phone's tap feel);
+// the browser then scrolled up to that switch. Keep it on screen, and put the reading place back if it still moves.
+function keepPlace() {
+  const css = document.createElement('style');
+  css.textContent = '#hap,#hapLbl{position:fixed!important;top:0!important}';
+  document.head.appendChild(css);
+  document.addEventListener('click', e => {
+    if (!(e.target.closest && e.target.closest('#finish'))) return;
+    const y = scrollY, back = () => { if (Math.abs(scrollY - y) > 40) scrollTo(0, y); };
+    requestAnimationFrame(back); setTimeout(back, 80); setTimeout(back, 250);
+  }, true);
+}
 function wireV2() {
+  try { keepPlace(); } catch (e) {}
   try { wireReading(); } catch (e) {}
   try { wireBar(); } catch (e) {}
   const it = item(); it.last = Date.now(); it.at = Date.now(); saveLocal(); schedulePush(1500);
