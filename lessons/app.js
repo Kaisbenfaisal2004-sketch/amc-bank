@@ -64,7 +64,7 @@ async function start() {
     watchState();
     if (!navigator.onLine) setSync('off');
     // ask the browser to keep this app's saved lessons (Safari may otherwise clear a site's data after days without a visit)
-    try { if (navigator.storage && navigator.storage.persist) navigator.storage.persist().catch(() => {}); } catch (e) {}
+    keepForGood().then(() => { if (lastKept) showKept(lastKept[0], lastKept[1]); });
     await refreshList();
   });
 }
@@ -126,12 +126,28 @@ async function refreshList() {
 }
 // keep every lesson on the device as one ready page (pages.js), so it opens at once and without internet
 let prefetching = false;
+// ask the browser to keep this app's saved content for good: without this, the device may clear a site's data
+// when storage runs low (or Safari after days without a visit). Asked again on every start, since the browser may agree later.
+let durable = null;
+async function keepForGood() {
+  try {
+    if (!navigator.storage || !navigator.storage.persist) { durable = false; return; }
+    durable = (navigator.storage.persisted && await navigator.storage.persisted()) || await navigator.storage.persist();
+  } catch (e) { durable = false; }
+}
+function guardText() {
+  if (durable === true) return ' وهو محمي: لن يحذفه الجهاز ليوفّر مساحة.';
+  if (durable === false) return ' لكنه غير محمي بعد: قد يحذفه الجهاز إن امتلأت ذاكرته. افتح التطبيق من أيقونته في الشاشة الرئيسية أو Dock ليصير محميًا.';
+  return '';
+}
+let lastKept = null;
 function showKept(n, total) {
   const el = $('kept'); if (!el) return;
+  lastKept = [n, total];
   const last = lsGet(LS_OPEN, null);
   el.textContent = (n === total ? 'كل الشروح (' + total + ') محفوظة على هذا الجهاز بصورها، وتفتح بدون إنترنت.'
     : 'محفوظ على هذا الجهاز ويفتح بدون إنترنت: ' + n + ' من ' + total + ' شرحًا. يكمل الباقي حين يتوفر الإنترنت.') +
-    (last && last.ms ? ' آخر شرح فُتح في ' + (last.ms / 1000).toFixed(1) + ' ثانية' + (last.ready ? '.' : '، من الإنترنت.') : '');
+    (last && last.ms ? ' آخر شرح فُتح في ' + (last.ms / 1000).toFixed(1) + ' ثانية' + (last.ready ? '.' : '، من الإنترنت.') : '') + guardText();
   el.hidden = false;
 }
 async function prefetch() {

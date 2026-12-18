@@ -454,13 +454,24 @@ async function keepAll() {
   else if (navigator.onLine && keepTry < 5) { keepTry++; clearTimeout(keepT); keepT = setTimeout(keepAll, 60000); }   // patchy internet: try again in a minute
   keeping = false;
 }
-let keptAll = false;
+// ask the browser to keep this app's saved content for good: without this, the device may clear a site's data
+// when storage runs low (or Safari after days without a visit). Asked again on every start, since the browser may agree later.
+let durable = null;
+async function keepForGood() {
+  try {
+    if (!navigator.storage || !navigator.storage.persist) { durable = false; return; }
+    durable = (navigator.storage.persisted && await navigator.storage.persisted()) || await navigator.storage.persist();
+  } catch (e) { durable = false; }
+}
+let keptAll = false, lastKept = null;
 function showKept(n, total) {
-  keptAll = n === total;
+  keptAll = n === total; lastKept = [n, total];
   const el = $('offmsg'); if (!el) return;
   el.hidden = false;
   el.textContent = keptAll ? 'All ' + total + (total === 1 ? ' subject is' : ' subjects are') + ' saved on this device: questions and pictures open without internet.'
     : 'Saved on this device for use without internet: ' + n + ' of ' + total + ' subjects. The rest download when the internet is on.';
+  if (durable === true) el.textContent += ' Protected: the device won\u2019t delete it to free up space.';
+  else if (durable === false) el.textContent += ' Not protected yet: if the device runs low on space it may delete it. Open the app from its Home Screen or Dock icon to protect it.';
   if (!$('home').hidden && bank) renderHome();
 }
 function validateBank(b) {
@@ -517,7 +528,7 @@ async function start() {
   if (sync) sync.onUser(async u => {
     if (u) { const last = store.get('qb:uid', null); if (last && last !== u.uid) { wipeLocal(); } store.set('qb:uid', u.uid);
       // ask the browser to keep this app's saved questions (Safari may otherwise clear a site's data after days without a visit)
-      try { if (navigator.storage && navigator.storage.persist) navigator.storage.persist().catch(() => {}); } catch (e) {} }
+      keepForGood().then(() => { if (lastKept) showKept(lastKept[0], lastKept[1]); }); }
     user = u; accountUI();
     if (u) { setSyncState(navigator.onLine ? 'pending' : 'offline'); show('home'); await refreshBanks(); syncAllBanks(); }
     else { BANKS = []; bank = null; prog = {}; S = null; renderHome(); }

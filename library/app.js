@@ -80,7 +80,7 @@ async function start() {
     startSync(store);
     if (!navigator.onLine) setSync('off');
     // ask the browser to keep this app's saved content (Safari may otherwise clear a site's data after days without a visit)
-    try { if (navigator.storage && navigator.storage.persist) navigator.storage.persist().catch(() => {}); } catch (e) {}
+    keepForGood().then(() => { if (!$('kept').hidden) showKept(); });
     await refreshLibrary();
     await Promise.all([loadSpeaking(), loadWriting(), loadGrammar()]);
     showKept();
@@ -196,6 +196,20 @@ async function prefetch() {
   if (user && ready < list.length && navigator.onLine && prefetchTry < 5) { prefetchTry++; clearTimeout(prefetchT); prefetchT = setTimeout(prefetch, 60000); }
   else if (ready === list.length) prefetchTry = 0;
 }
+// ask the browser to keep this app's saved content for good: without this, the device may clear a site's data
+// when storage runs low (or Safari after days without a visit). Asked again on every start, since the browser may agree later.
+let durable = null;
+async function keepForGood() {
+  try {
+    if (!navigator.storage || !navigator.storage.persist) { durable = false; return; }
+    durable = (navigator.storage.persisted && await navigator.storage.persisted()) || await navigator.storage.persist();
+  } catch (e) { durable = false; }
+}
+function guardText() {
+  if (durable === true) return ' وهو محمي: لن يحذفه الجهاز ليوفّر مساحة.';
+  if (durable === false) return ' لكنه غير محمي بعد: قد يحذفه الجهاز إن امتلأت ذاكرته. افتح التطبيق من أيقونته في الشاشة الرئيسية أو Dock ليصير محميًا.';
+  return '';
+}
 function showKept(total) {
   const el = $('kept'); if (!el || !user) return;
   total = total == null ? (LIB ? LIB.length : 0) : total;
@@ -203,6 +217,7 @@ function showKept(total) {
   const all = keptBooks === total && parts.length === 3;
   el.textContent = all ? 'كل محتوى المكتبة محفوظ على هذا الجهاز ويفتح بدون إنترنت: الروايات (' + total + ') بصورها، والقواعد والمحادثة والكتابة.'
     : 'محفوظ على هذا الجهاز ويفتح بدون إنترنت: ' + keptBooks + ' من ' + total + ' من الروايات' + (parts.length ? '، و' + parts.join(' و') : '') + '. يكمل الباقي حين يتوفر الإنترنت.';
+  el.textContent += guardText();
   el.hidden = false;
 }
 window.addEventListener('online', () => { prefetchTry = 0; prefetch(); push(); if (user) { if (!KEPT.speaking) loadSpeaking(); if (!KEPT.writing) loadWriting(); if (!KEPT.grammar) loadGrammar(); } });
