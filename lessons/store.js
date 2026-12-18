@@ -4,7 +4,7 @@
 //   lessons/{lessonId}/parts/{NN}    → { index, html }          (the lesson page, split into pieces under Firestore's size limit)
 //   lessons/{lessonId}/images/{name} → { data: "data:image/...;base64,..." }
 //   users/{uid}/lessons/state        → { v, items: { lessonId: { done:{sectionId:true}, total, last, pos } } }
-// Firestore keeps a copy on the device (persistent cache), so lessons and progress work offline.
+// pages.js keeps each lesson on the device, so lessons open without internet once kept.
 import { firebaseConfig } from '../config.js';
 
 export async function createStore() {
@@ -12,37 +12,28 @@ export async function createStore() {
   const fb = await import('../vendor/firebase.js');
   const app = fb.initializeApp(firebaseConfig);
   const auth = fb.getAuth(app);
-  let db;
-  try {
-    db = fb.initializeFirestore(app, { localCache: fb.persistentLocalCache({ tabManager: fb.persistentMultipleTabManager(), cacheSizeBytes: fb.CACHE_SIZE_UNLIMITED }) });
-  } catch (e) {
-    db = fb.initializeFirestore(app, {});
-  }
+  // Firestore keeps nothing on the device here: each lesson is kept whole by pages.js, and progress in localStorage.
+  // Firestore's on-device database (shared with the question bank app) was slow in Safari and held lessons up.
+  const db = fb.initializeFirestore(app, {});
   let unsub = null;
   const stateRef = uid => fb.doc(db, 'users', uid, 'lessons', 'state');
   const timeout = ms => new Promise((_, rej) => setTimeout(() => rej(new Error('timeout')), ms));
-  const denied = e => e && /permission-denied|unauthenticated/.test(e.code || '');
-  // server first when online (with a time limit), device copy otherwise
-  async function readDocs(ref, preferCache) {
+  // straight from the server, with a time limit
+  async function readDocs(ref) {
     if (!auth.currentUser) throw Object.assign(new Error('signed out'), { code: 'unauthenticated' });
-    // the device copy can be slow or stuck on some computers, so it gets a time limit too
-    const fromCache = () => Promise.race([fb.getDocsFromCache(ref), timeout(10000)]);
-    if (preferCache || !navigator.onLine) {
-      try { const s = await fromCache(); if (!s.empty || !navigator.onLine) return s; } catch (e) { if (!navigator.onLine) throw e; }
-    }
-    try { return await Promise.race([fb.getDocs(ref), timeout(25000)]); }
-    catch (e) { if (denied(e)) throw e; return fromCache(); }
+    if (!navigator.onLine) throw Object.assign(new Error('offline'), { code: 'unavailable' });
+    return Promise.race([fb.getDocs(ref), timeout(30000)]);
   }
-  async function loadParts(meta, preferCache) {
-    const s = await readDocs(fb.collection(db, 'lessons', meta.id, 'parts'), preferCache);
+  async function loadParts(meta) {
+    const s = await readDocs(fb.collection(db, 'lessons', meta.id, 'parts'));
     const parts = s.docs.map(d => d.data()).sort((a, b) => a.index - b.index);
     if (parts.length !== meta.parts) throw Object.assign(new Error('incomplete'), { code: 'incomplete' });
     return parts.map(p => p.html).join('');
   }
-  async function loadImages(meta, preferCache) {
+  async function loadImages(meta) {
     const out = {};
     if (!meta.images || !meta.images.length) return out;
-    const s = await readDocs(fb.collection(db, 'lessons', meta.id, 'images'), preferCache);
+    const s = await readDocs(fb.collection(db, 'lessons', meta.id, 'images'));
     s.docs.forEach(d => { out[d.id] = d.data().data; });
     if (meta.images.some(n => !out[n])) throw Object.assign(new Error('incomplete'), { code: 'incomplete' });
     return out;
@@ -55,13 +46,13 @@ export async function createStore() {
     signOut() { if (unsub) { unsub(); unsub = null; } return fb.signOut(auth); },
 
     async listLessons() {
-      const s = await readDocs(fb.collection(db, 'lessons'), false);
+      const s = await readDocs(fb.collection(db, 'lessons'));
       return s.docs.map(d => Object.assign({ id: d.id }, d.data()));
     },
     loadParts, loadImages,
     // the whole lesson page, ready to show: its pieces joined, pictures put back in place
-    async getPage(meta, preferCache) {
-      const [html, imgs] = await Promise.all([loadParts(meta, preferCache), loadImages(meta, preferCache)]);
+    async getPage(meta) {
+      const [html, imgs] = await Promise.all([loadParts(meta), loadImages(meta)]);
       // large videos or sounds come in pieces; put each back together
       for (const [n, pieces] of Object.entries(meta.joins || {})) imgs[n] = pieces.map(p => imgs[p] || '').join('');
       return html.replace(/lesson-img:([A-Za-z0-9_-]+)/g, (m, n) => imgs[n] || '');

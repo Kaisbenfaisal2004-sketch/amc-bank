@@ -6,7 +6,7 @@ import { hasPage, putPage, deletePage, prunePages, clearPages } from './pages.js
 
 const $ = id => document.getElementById(id);
 const esc = s => String(s == null ? '' : s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
-const LS_STATE = 'kais_lessons_v1', LS_LIST = 'kais_lessons_list', LS_VER = 'kais_lessons_cached';
+const LS_STATE = 'kais_lessons_v1', LS_LIST = 'kais_lessons_list', LS_VER = 'kais_lessons_cached', LS_OPEN = 'kais_lessons_lastopen';
 const lsGet = (k, d) => { try { return JSON.parse(localStorage.getItem(k)) || d; } catch (e) { return d; } };
 const lsSet = (k, v) => { try { localStorage.setItem(k, JSON.stringify(v)); } catch (e) {} };
 const byName = (a, b) => String(a).localeCompare(String(b), undefined, { numeric: true });
@@ -123,24 +123,37 @@ async function refreshList() {
   renderHome();
   prefetch();
 }
-// keep every lesson on the device, so it opens without internet later
+// keep every lesson on the device as one ready page (pages.js), so it opens at once and without internet
 let prefetching = false;
+function showKept(n, total) {
+  const el = $('kept'); if (!el) return;
+  const last = lsGet(LS_OPEN, null);
+  el.textContent = 'جاهز للفتح على هذا الجهاز: ' + n + ' من ' + total + ' شرحًا.' +
+    (last && last.ms ? ' آخر شرح فُتح في ' + (last.ms / 1000).toFixed(1) + ' ثانية' + (last.ready ? '.' : '، من الإنترنت.') : '');
+  el.hidden = false;
+}
 async function prefetch() {
-  if (prefetching || !navigator.onLine || !LIST || !store || !user) return;
+  if (prefetching || !LIST || !store || !user) return;
   prefetching = true;
-  const ver = lsGet(LS_VER, {});
-  // each lesson is also kept as one ready page, so it opens at once (pages.js)
-  for (const m of LIST.slice()) {
-    if (!user) break;
-    if (await hasPage(m.id, m.version)) continue;
-    try {
-      const html = await store.getPage(m, ver[m.id] === m.version);
-      if (!user) break;
-      await putPage(m.id, m.version, html);
-      ver[m.id] = m.version; lsSet(LS_VER, ver); delete PAGES[m.id];
-    } catch (e) {}
-  }
-  if (user && LIST) await prunePages(LIST.map(m => m.id));
+  const ver = lsGet(LS_VER, {}), list = LIST.slice(), todo = [];
+  let ready = 0;
+  for (const m of list) { if (await hasPage(m.id, m.version)) ready++; else todo.push(m); }
+  showKept(ready, list.length);
+  // three at a time
+  const worker = async () => {
+    while (todo.length && user && navigator.onLine) {
+      const m = todo.shift();
+      try {
+        const html = await store.getPage(m);
+        if (!user) return;
+        await putPage(m.id, m.version, html);
+        ver[m.id] = m.version; lsSet(LS_VER, ver); delete PAGES[m.id];
+        ready++; showKept(ready, list.length);
+      } catch (e) {}
+    }
+  };
+  await Promise.all([worker(), worker(), worker()]);
+  if (user && LIST && navigator.onLine) await prunePages(LIST.map(m => m.id));
   prefetching = false;
 }
 window.addEventListener('online', () => { prefetch(); push(); });

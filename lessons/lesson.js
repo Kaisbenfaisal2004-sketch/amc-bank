@@ -51,9 +51,9 @@ let applyTicks = function () {
 };
 
 async function getPage(meta) {
-  const ver = lsGet(LS_VER, {}), cached = ver[id] === meta.version;
-  const html = await store.getPage(meta, cached);
-  if (!cached && navigator.onLine) { ver[id] = meta.version; lsSet(LS_VER, ver); }
+  const ver = lsGet(LS_VER, {});
+  const html = await store.getPage(meta);
+  ver[id] = meta.version; lsSet(LS_VER, ver);
   putPage(id, meta.version, html);
   return html;
 }
@@ -317,18 +317,20 @@ function wire() {
   addEventListener('online', push);
 }
 
-function show(html) {
+function show(html, ready) {
   mount(html);
   mediaToBlobs();
   wire();
   applyTheme();
+  // how long this lesson took to appear, shown on the home page
+  lsSet('kais_lessons_lastopen', { ms: Math.round(performance.now()), ready: !!ready, at: Date.now() });
 }
 
 async function start() {
   if (!id) { home(); return; }
   // the ready copy kept on this device opens at once, without waiting for Firebase
   let list = lsGet(LS_LIST, null), meta = list && list.find(l => l.id === id), shown = false;
-  if (meta) { const ready = await storedPage(id, meta.version); if (ready) { show(ready); shown = true; } }
+  if (meta) { const ready = await storedPage(id, meta.version); if (ready) { show(ready, true); shown = true; } }
   try { store = await createStore(); } catch (e) { store = null; }
   if (!store) { if (!shown) say('تعذّر فتح الشرح. أعد فتح التطبيق وأنت متصل بالإنترنت مرة واحدة.<br><a href="./">رجوع</a>'); return; }
   let opened = false;
