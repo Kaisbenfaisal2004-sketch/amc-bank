@@ -470,8 +470,8 @@ function showKept(n, total) {
   el.hidden = false;
   el.textContent = keptAll ? 'All ' + total + (total === 1 ? ' subject is' : ' subjects are') + ' saved on this device: questions and pictures open without internet.'
     : 'Saved on this device for use without internet: ' + n + ' of ' + total + ' subjects. The rest download when the internet is on.';
-  if (durable === true) el.textContent += ' Protected: the device won\u2019t delete it to free up space.';
-  else if (durable === false) el.textContent += ' Not protected yet: if the device runs low on space it may delete it. Open the app from its Home Screen or Dock icon to protect it.';
+  if (durable === true) el.textContent += ' Protected: the device won\u2019t delete this to free up space.';
+  else if (durable === false) el.textContent += ' Not protected yet: if the device runs low on space it may delete this. Open the app from its Home Screen or Dock icon to protect it.';
   if (!$('home').hidden && bank) renderHome();
 }
 function validateBank(b) {
