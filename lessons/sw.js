@@ -1,6 +1,6 @@
 // Offline copy of the lessons app itself (the lessons are kept by Firebase on the device, not here).
 // Answers from the stored copy straight away, and refreshes it in the background when online.
-const CACHE = 'lessons-v21';
+const CACHE = 'lessons-v22';
 const SHELL = [
   './', 'index.html', 'lesson.html', 'app.css', 'app.js', 'lesson.js', 'theme.js', 'store.js', 'pages.js', '../config.js', '../vendor/firebase.js', 'manifest.webmanifest',
   'icons/icon-192.png', 'icons/icon-512.png', 'icons/apple-touch-icon.png',

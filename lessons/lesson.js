@@ -240,16 +240,23 @@ function wireBar() {
   document.addEventListener('click', e => { if (e.target.closest && e.target.closest('.gt,.go,.jump button,#next,#toc button,#toc a')) setTimeout(() => bar.classList.remove('kHide'), 50); });
 }
 
-// «أنهيت هذه المجموعة» ticks a small hidden switch near the top of the page (for the phone's tap feel);
-// the browser then scrolled up to that switch. Keep it on screen, and put the reading place back if it still moves.
+// «أنهيت هذه المجموعة» ticks a small hidden switch (for the phone's tap feel); the browser then scrolled
+// to that switch, up and, in Safari, sideways. Keep the switch at the screen's corner, outside the lesson's
+// boxes, and put the reading place back (both ways) if the page still moves.
 function keepPlace() {
   const css = document.createElement('style');
-  css.textContent = '#hap,#hapLbl{position:fixed!important;top:0!important}';
+  css.textContent = '#hap,#hapLbl{position:fixed!important;top:0!important;left:0!important;right:auto!important;bottom:auto!important;margin:0!important;transform:none!important}html,body{overflow-x:clip}';
   document.head.appendChild(css);
+  ['hap', 'hapLbl'].forEach(i => { const el = document.getElementById(i); if (el && el.parentNode !== document.body) document.body.appendChild(el); });
   document.addEventListener('click', e => {
     if (!(e.target.closest && e.target.closest('#finish'))) return;
-    const y = scrollY, back = () => { if (Math.abs(scrollY - y) > 40) scrollTo(0, y); };
-    requestAnimationFrame(back); setTimeout(back, 80); setTimeout(back, 250);
+    const boxes = Array.from(document.querySelectorAll('.app, #reader, #pages')).map(el => [el, el.scrollLeft, el.scrollTop]);
+    const x = scrollX, y = scrollY;
+    const back = () => {
+      if (Math.abs(scrollX - x) > 2 || Math.abs(scrollY - y) > 2) scrollTo(x, y);
+      boxes.forEach(([el, l, t]) => { if (el.scrollLeft !== l) el.scrollLeft = l; if (el.scrollTop !== t) el.scrollTop = t; });
+    };
+    back(); requestAnimationFrame(back); setTimeout(back, 80); setTimeout(back, 250); setTimeout(back, 600);
   }, true);
 }
 function wireV2() {
