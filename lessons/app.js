@@ -27,7 +27,7 @@ let store = null, user = null, writing = false, again = false, pushT = 0, firstS
 function setSync(mode) {
   const el = $('sync');
   el.classList.toggle('on', mode === 'on');
-  el.querySelector('span').textContent = mode === 'on' ? 'محفوظ في حسابك' : mode === 'wait' ? 'سيُرفع حين يعود الإنترنت' : 'محفوظ على هذا الجهاز';
+  el.querySelector('span').textContent = mode === 'on' ? 'محفوظ في حسابك' : mode === 'wait' ? 'سيُرفع حين يعود الإنترنت' : mode === 'off' ? 'بدون إنترنت · تقدّمك محفوظ على هذا الجهاز' : 'محفوظ على هذا الجهاز';
 }
 // each lesson's progress travels as one unit: the newer copy wins
 function merge(r) {
@@ -62,6 +62,7 @@ async function start() {
     if (!u) { clearPages(); showSignedOut(); return; }
     $('signin').hidden = true; $('accIn').hidden = false; $('accWho').textContent = u.email || '';
     watchState();
+    if (!navigator.onLine) setSync('off');
     // ask the browser to keep this app's saved lessons (Safari may otherwise clear a site's data after days without a visit)
     try { if (navigator.storage && navigator.storage.persist) navigator.storage.persist().catch(() => {}); } catch (e) {}
     await refreshList();
@@ -128,7 +129,8 @@ let prefetching = false;
 function showKept(n, total) {
   const el = $('kept'); if (!el) return;
   const last = lsGet(LS_OPEN, null);
-  el.textContent = 'جاهز للفتح على هذا الجهاز: ' + n + ' من ' + total + ' شرحًا.' +
+  el.textContent = (n === total ? 'كل الشروح (' + total + ') محفوظة على هذا الجهاز بصورها، وتفتح بدون إنترنت.'
+    : 'محفوظ على هذا الجهاز ويفتح بدون إنترنت: ' + n + ' من ' + total + ' شرحًا. يكمل الباقي حين يتوفر الإنترنت.') +
     (last && last.ms ? ' آخر شرح فُتح في ' + (last.ms / 1000).toFixed(1) + ' ثانية' + (last.ready ? '.' : '، من الإنترنت.') : '');
   el.hidden = false;
 }
@@ -155,8 +157,13 @@ async function prefetch() {
   await Promise.all([worker(), worker(), worker()]);
   if (user && LIST && navigator.onLine) await prunePages(LIST.map(m => m.id));
   prefetching = false;
+  // patchy internet: lessons that failed are tried again in a minute (a few times), and whenever the internet comes back
+  if (user && ready < list.length && navigator.onLine && prefetchTry < 5) { prefetchTry++; clearTimeout(prefetchT); prefetchT = setTimeout(prefetch, 60000); }
+  else if (ready === list.length) prefetchTry = 0;
 }
-window.addEventListener('online', () => { prefetch(); push(); });
+let prefetchTry = 0, prefetchT = 0;
+window.addEventListener('online', () => { prefetchTry = 0; prefetch(); push(); });
+window.addEventListener('offline', () => { if (user) setSync('off'); });
 
 function progressOf(m) {
   const it = S.items[m.id], total = (it && it.total) || m.sections || 0;

@@ -1,4 +1,5 @@
 import { createSync } from './sync.js';
+import { getBank, hasBank, putBank, pruneBanks, clearBanks } from './banks.js';
 
 const L = ['a', 'b', 'c', 'd', 'e'];
 const $ = id => document.getElementById(id);
@@ -21,6 +22,7 @@ let qi = 0;
 function wipeLocal() {
   try { Object.keys(localStorage).filter(k => k.startsWith('qb:')).forEach(k => localStorage.removeItem(k)); } catch (e) {}
   BANKS = []; bank = null; prog = {}; S = null;
+  clearBanks();
 }
 
 /* ---------- progress (local first, synced when signed in) ---------- */
@@ -56,7 +58,7 @@ function setSyncState(s) {
   const [c, m] = map[s] || map.local;
   $('syncdot').className = 'dot ' + c; $('syncmsg').textContent = m;
 }
-window.addEventListener('online', () => syncState !== 'local' && setSyncState('pending'));
+window.addEventListener('online', () => { if (syncState !== 'local') setSyncState('pending'); if (sync && user) { if (bank) watchBank(); keepAll(); } });
 window.addEventListener('offline', () => syncState !== 'local' && setSyncState('offline'));
 
 /* ---------- text size (kept per device, survives sign-out) ---------- */
@@ -170,7 +172,7 @@ function renderHome() {
       requestAnimationFrame(() => requestAnimationFrame(() => bars.forEach(el => { el.style.width = el.dataset.w + '%'; })));
     } else bars.forEach(el => { el.classList.add('now'); el.style.width = el.dataset.w + '%'; });
     animHome = false;
-    $('lede').textContent = bank.chapters.length + ' chapters · ' + bank.chapters.reduce((t, c) => t + (Number(c.count) || 0), 0) + ' questions' + (bank.pilot ? ' · pilot: chapter 1 only' : '');
+    $('lede').textContent = bank.chapters.length + ' chapters · ' + bank.chapters.reduce((t, c) => t + (Number(c.count) || 0), 0) + ' questions' + (bank.pilot ? ' · pilot: chapter 1 only' : '') + (keptAll ? ' · works without internet' : '');
   } else {
     const wq = wrongQs();
     if (!wq.length) { $('wrongview').innerHTML = '<div class="wrongcard"><div class="big ok">0</div><p>No incorrect answers right now. Questions you get wrong will gather here so you can redo them.</p></div>'; }
@@ -186,17 +188,28 @@ function renderHome() {
 }
 $('chlist').addEventListener('click', e => { const b = e.target.closest('.row'); if (!b || b.disabled) return; openChapter(+b.dataset.c); });
 
+// the copy kept on this device first (banks.js); Firebase only when the subject changed or is not on the device yet
 async function loadBank(meta) {
-  const have = store.get('qb:bankver:' + meta.id, null);
-  const b = await sync.loadBank(meta, have);
-  if (!b.chapters.some(c => c.questions)) throw new Error('empty');
-  store.set('qb:bankver:' + meta.id, meta.version);
-  return b;
+  const kept = await getBank(meta.id, meta.version);
+  if (kept && kept.chapters.some(c => c.questions)) return kept;
+  try {
+    const have = store.get('qb:bankver:' + meta.id, null);
+    const b = await sync.loadBank(meta, have);
+    if (!b.chapters.some(c => c.questions)) throw new Error('empty');
+    store.set('qb:bankver:' + meta.id, meta.version);
+    await putBank(b);
+    return b;
+  } catch (e) {
+    // an older copy kept on this device is better than nothing (no internet, or the server is slow)
+    const old = await getBank(meta.id, null);
+    if (old && old.chapters.some(c => c.questions)) return old;
+    throw e;
+  }
 }
 async function openBank(id) {
   const meta = BANKS.find(b => b.id === id) || BANKS[0]; if (!meta) return;
   if (!bank) { $('loading').hidden = false; $('loadmsg').textContent = 'Opening ' + meta.title + '…'; }
-  try { bank = await loadBank(meta); } catch (e) { $('loading').hidden = false; $('loadmsg').textContent = meta.title + ' is not on this device yet. Open the app once while online.'; return; }
+  try { bank = await loadBank(meta); } catch (e) { if (!bank) { $('loading').hidden = false; $('loadmsg').textContent = meta.title + ' is not on this device yet. Open the app once while online.'; } return; }
   prog = store.get(progKey(bank.id), {});
   store.set('qb:last', bank.id);
   if (sync && user) watchBank();
@@ -404,15 +417,51 @@ $('acc-reset').onclick = async () => {
 };
 $('acc-signout').onclick = async () => {
   $('acc-signout').disabled = true; $('acc-signout').textContent = 'Signing out and clearing this device…';
-  await sync.signOutAndWipe(); wipeLocal();
+  await sync.signOutAndWipe(); wipeLocal(); await clearBanks();
   location.reload();
 };
 
 async function refreshBanks() {
-  try { BANKS = await sync.listBanks(); store.set('qb:banks', BANKS); } catch (e) { /* keep the last list */ }
-  const want = (bank && bank.id) || store.get('qb:last', null);
-  if (BANKS.length) await openBank(BANKS.some(b => b.id === want) ? want : BANKS[0].id); else renderHome();
-  if (navigator.onLine) for (const m of BANKS) { if (bank && m.id === bank.id) continue; try { await loadBank(m); } catch (e) {} }
+  const pickId = () => { const want = (bank && bank.id) || store.get('qb:last', null); return BANKS.some(b => b.id === want) ? want : BANKS[0].id; };
+  // open the last subject from this device straight away (no waiting on a slow or missing internet)
+  if (!bank && BANKS.length) await openBank(pickId());
+  try {
+    const fresh = await sync.listBanks();
+    // an empty list read from the device (nothing kept there) never replaces the subjects already known
+    if (fresh.length || !BANKS.length) { BANKS = fresh; store.set('qb:banks', BANKS); }
+  } catch (e) { /* keep the last list */ }
+  if (BANKS.length) {
+    const meta = BANKS.find(b => b.id === pickId());
+    if (!bank || bank.id !== meta.id || bank.version !== meta.version) await openBank(meta.id); else renderHome();
+  } else renderHome();
+  keepAll();
+}
+// keep every subject on this device (all chapters, questions and pictures), so the app works with no internet
+let keeping = false, keepTry = 0, keepT = 0;
+async function keepAll() {
+  if (keeping || !sync || !user || !BANKS.length) return;
+  keeping = true;
+  const list = BANKS.slice();
+  let ready = 0;
+  for (const m of list) {
+    if (await hasBank(m.id, m.version)) { ready++; continue; }
+    if (!navigator.onLine) continue;
+    try { await loadBank(m); if (await hasBank(m.id, m.version)) ready++; } catch (e) {}
+    showKept(ready, list.length);
+  }
+  showKept(ready, list.length);
+  if (ready === list.length) { keepTry = 0; if (navigator.onLine) pruneBanks(list.map(m => m.id)); }
+  else if (navigator.onLine && keepTry < 5) { keepTry++; clearTimeout(keepT); keepT = setTimeout(keepAll, 60000); }   // patchy internet: try again in a minute
+  keeping = false;
+}
+let keptAll = false;
+function showKept(n, total) {
+  keptAll = n === total;
+  const el = $('offmsg'); if (!el) return;
+  el.hidden = false;
+  el.textContent = keptAll ? 'All ' + total + (total === 1 ? ' subject is' : ' subjects are') + ' saved on this device: questions and pictures open without internet.'
+    : 'Saved on this device for use without internet: ' + n + ' of ' + total + ' subjects. The rest download when the internet is on.';
+  if (!$('home').hidden && bank) renderHome();
 }
 function validateBank(b) {
   const str = x => typeof x === 'string';
@@ -466,7 +515,9 @@ async function start() {
   try { sync = await createSync(); } catch (e) { sync = null; }
   accountUI(); renderHome();
   if (sync) sync.onUser(async u => {
-    if (u) { const last = store.get('qb:uid', null); if (last && last !== u.uid) { wipeLocal(); } store.set('qb:uid', u.uid); }
+    if (u) { const last = store.get('qb:uid', null); if (last && last !== u.uid) { wipeLocal(); } store.set('qb:uid', u.uid);
+      // ask the browser to keep this app's saved questions (Safari may otherwise clear a site's data after days without a visit)
+      try { if (navigator.storage && navigator.storage.persist) navigator.storage.persist().catch(() => {}); } catch (e) {} }
     user = u; accountUI();
     if (u) { setSyncState(navigator.onLine ? 'pending' : 'offline'); show('home'); await refreshBanks(); syncAllBanks(); }
     else { BANKS = []; bank = null; prog = {}; S = null; renderHome(); }
