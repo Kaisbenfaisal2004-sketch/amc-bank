@@ -62,6 +62,8 @@ async function start() {
     if (!u) { clearPages(); showSignedOut(); return; }
     $('signin').hidden = true; $('accIn').hidden = false; $('accWho').textContent = u.email || '';
     watchState();
+    // ask the browser to keep this app's saved lessons (Safari may otherwise clear a site's data after days without a visit)
+    try { if (navigator.storage && navigator.storage.persist) navigator.storage.persist().catch(() => {}); } catch (e) {}
     await refreshList();
   });
 }
