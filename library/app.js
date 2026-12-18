@@ -7,6 +7,7 @@ import { initWrite, setWriteData } from './write.js';
 import { initGrammar, setGrammarData, grammarOpen } from './grammar.js';
 import { startSync, stopSync, flushSync } from './progress.js';
 import { dayKey } from './day.js';
+import { getKept, hasKept, putKept, pruneBooks, clearKept } from './kept.js';
 
 const IDLE_MS = 4 * 60 * 1000, IDLE_REFUND = 150;
 const $ = id => document.getElementById(id);
@@ -38,7 +39,7 @@ let store = null, user = null, writing = false, again = false, pushT = 0, firstS
 function setSync(mode) {
   const el = $('sync');
   el.classList.toggle('on', mode === 'on');
-  el.querySelector('span').textContent = mode === 'on' ? 'محفوظ في حسابك' : mode === 'wait' ? 'سيُرفع حين يعود الإنترنت' : 'محفوظ على هذا الجهاز';
+  el.querySelector('span').textContent = mode === 'on' ? 'محفوظ في حسابك' : mode === 'wait' ? 'سيُرفع حين يعود الإنترنت' : mode === 'off' ? 'بدون إنترنت · تقدّمك محفوظ على هذا الجهاز' : 'محفوظ على هذا الجهاز';
 }
 function merge(r) {
   if (!r || typeof r !== 'object') return;
@@ -77,8 +78,12 @@ async function start() {
     $('signin').hidden = true; $('accIn').hidden = false; $('accWho').textContent = u.email || '';
     watchState();
     startSync(store);
+    if (!navigator.onLine) setSync('off');
+    // ask the browser to keep this app's saved content (Safari may otherwise clear a site's data after days without a visit)
+    try { if (navigator.storage && navigator.storage.persist) navigator.storage.persist().catch(() => {}); } catch (e) {}
     await refreshLibrary();
-    loadSpeaking(); loadWriting(); loadGrammar();
+    await Promise.all([loadSpeaking(), loadWriting(), loadGrammar()]);
+    showKept();
   });
 }
 let stateErr = false;
@@ -90,15 +95,24 @@ function watchState() {
     if (!meta.fromCache) { setSync(meta.pending ? 'wait' : 'on'); if (!firstServer) { firstServer = true; push(); } }
   });
 }
-async function loadSpeaking() {
-  try { setSpeakData(await store.loadSpeaking()); } catch (e) { setSpeakData(null, 'error'); }
+// speaking questions, writing topics and grammar lessons: the copy kept on this device shows at once (also with no internet),
+// then the account's copy replaces it when it arrives; an empty or failed answer never replaces a good copy
+const okSpeak = d => !!(d && d.p1 && d.p2 && d.p3);
+const okWrite = d => !!(d && d.all && Array.isArray(d.all.days) && d.all.days.length);
+const okGrammar = d => !!(d && Object.values(d).some(p => p && typeof p.n === 'number' && Array.isArray(p.secs)));
+const KEPT = { speaking: false, writing: false, grammar: false };
+async function loadKeptSection(name, load, set, good) {
+  const kept = await getKept(name, null);
+  if (good(kept)) { set(kept); KEPT[name] = true; }
+  try {
+    const d = await load();
+    if (good(d)) { set(d); if (user && await putKept(name, 1, d)) KEPT[name] = true; }
+    else if (!KEPT[name]) set(d);
+  } catch (e) { if (!KEPT[name]) set(null, 'error'); }
 }
-async function loadWriting() {
-  try { setWriteData(await store.loadWriting()); } catch (e) { setWriteData(null, 'error'); }
-}
-async function loadGrammar() {
-  try { setGrammarData(await store.loadGrammar()); } catch (e) { setGrammarData(null, 'error'); }
-}
+const loadSpeaking = () => loadKeptSection('speaking', () => store.loadSpeaking(), setSpeakData, okSpeak);
+const loadWriting = () => loadKeptSection('writing', () => store.loadWriting(), setWriteData, okWrite);
+const loadGrammar = () => loadKeptSection('grammar', () => store.loadGrammar(), setGrammarData, okGrammar);
 function showSignedOut(msg) {
   user = null; LIB = null; stopSync(); setSpeakData(null, 'out'); setWriteData(null, 'out'); setGrammarData(null, 'out');
   $('signin').hidden = false; $('accIn').hidden = true; setSync('local');
@@ -129,7 +143,7 @@ $('sReset').addEventListener('click', async () => {
   catch (x) { err.textContent = 'تعذّر الإرسال. تأكد من البريد والاتصال.'; }
   err.hidden = false;
 });
-$('sOut').addEventListener('click', async () => { flushSync(); await push(); try { await store.signOut(); } catch (e) {} });
+$('sOut').addEventListener('click', async () => { flushSync(); await push(); try { await store.signOut(); } catch (e) {} await clearKept(); KEPT.speaking = KEPT.writing = KEPT.grammar = false; keptBooks = 0; });
 
 /* ---------- library ---------- */
 let LIB = null; const BOOKS = {};
@@ -138,8 +152,9 @@ async function refreshLibrary() {
   if (cachedList && !LIB) { LIB = cachedList; renderHome(); }
   try {
     const list = await store.listBooks();
-    LIB = list.filter(m => m.id.charAt(0) !== '_').map(({ cover, ...m }) => Object.assign(m, { cover }));
-    lsSet(LS_LIB, LIB);
+    const books = list.filter(m => m.id.charAt(0) !== '_').map(({ cover, ...m }) => Object.assign(m, { cover }));
+    // an empty list read from the device (nothing kept there) never replaces the novels already known
+    if (books.length || !LIB) { LIB = books; lsSet(LS_LIB, LIB); }
   } catch (e) {
     const deniedErr = e && /permission-denied/.test(e.code || '');
     if (!LIB) {
@@ -153,27 +168,55 @@ async function refreshLibrary() {
   if (S.ui.open && LIB.some(b => b.id === S.ui.open) && !readerBook) openBook(S.ui.open);
   prefetch();
 }
-// keep every book on the device, so it opens without internet later
-let prefetching = false;
-async function prefetch() {
-  if (prefetching || !navigator.onLine || !LIB) return;
-  prefetching = true;
-  const ver = lsGet(LS_VER, {});
-  for (const m of LIB) {
-    if (ver[m.id] === m.version) continue;
-    try { await store.loadParts(m, false); await store.loadImages(m, false); ver[m.id] = m.version; lsSet(LS_VER, ver); delete BOOKS[m.id]; }
-    catch (e) {}
-  }
-  prefetching = false;
+// keep every novel (text and pictures) on the device as one ready copy (kept.js), so it opens at once and without internet
+let prefetching = false, prefetchTry = 0, prefetchT = 0, keptBooks = 0;
+async function fetchBook(meta) {
+  const ver = lsGet(LS_VER, {}), cached = ver[meta.id] === meta.version;
+  const parts = await store.loadParts(meta, cached);
+  const images = await store.loadImages(meta, cached).catch(() => ({}));
+  if (!cached && navigator.onLine) { ver[meta.id] = meta.version; lsSet(LS_VER, ver); }
+  // only a complete copy (every picture there) is kept
+  if (user && (meta.images || []).every(n => images[n])) await putKept('book/' + meta.id, meta.version, { parts, images });
+  return { parts, images };
 }
-window.addEventListener('online', () => { prefetch(); push(); });
+async function prefetch() {
+  if (prefetching || !LIB || !user) return;
+  prefetching = true;
+  const list = LIB.slice(); let ready = 0;
+  for (const m of list) {
+    if (await hasKept('book/' + m.id, m.version)) { ready++; continue; }
+    if (!navigator.onLine) continue;
+    try { await fetchBook(m); delete BOOKS[m.id]; if (await hasKept('book/' + m.id, m.version)) ready++; } catch (e) {}
+    keptBooks = ready; showKept(list.length);
+  }
+  keptBooks = ready; showKept(list.length);
+  if (user && navigator.onLine) pruneBooks(list.map(m => m.id));
+  prefetching = false;
+  // patchy internet: novels that failed are tried again in a minute (a few times), and whenever the internet comes back
+  if (user && ready < list.length && navigator.onLine && prefetchTry < 5) { prefetchTry++; clearTimeout(prefetchT); prefetchT = setTimeout(prefetch, 60000); }
+  else if (ready === list.length) prefetchTry = 0;
+}
+function showKept(total) {
+  const el = $('kept'); if (!el || !user) return;
+  total = total == null ? (LIB ? LIB.length : 0) : total;
+  const parts = [['grammar', 'القواعد'], ['speaking', 'المحادثة'], ['writing', 'الكتابة']].filter(([k]) => KEPT[k]).map(([, t]) => t);
+  const all = keptBooks === total && parts.length === 3;
+  el.textContent = all ? 'كل محتوى المكتبة محفوظ على هذا الجهاز ويفتح بدون إنترنت: ' + total + ' روايات بصورها، والقواعد والمحادثة والكتابة.'
+    : 'محفوظ على هذا الجهاز ويفتح بدون إنترنت: ' + keptBooks + ' من ' + total + ' روايات' + (parts.length ? '، و' + parts.join(' و') : '') + '. يكمل الباقي حين يتوفر الإنترنت.';
+  el.hidden = false;
+}
+window.addEventListener('online', () => { prefetchTry = 0; prefetch(); push(); if (user) { if (!KEPT.speaking) loadSpeaking(); if (!KEPT.writing) loadWriting(); if (!KEPT.grammar) loadGrammar(); } });
+window.addEventListener('offline', () => { if (user) setSync('off'); });
 async function getBook(id) {
   if (BOOKS[id]) return BOOKS[id];
   const meta = LIB.find(b => b.id === id);
-  const ver = lsGet(LS_VER, {}), cached = ver[id] === meta.version;
-  const parts = await store.loadParts(meta, cached);
-  const images = await store.loadImages(meta, cached).catch(() => ({}));
-  if (!cached && navigator.onLine) { ver[id] = meta.version; lsSet(LS_VER, ver); }
+  // the copy kept on this device first; the account only when the novel changed or is not on the device yet
+  let got = await getKept('book/' + id, meta.version);
+  if (!got || !Array.isArray(got.parts)) {
+    try { got = await fetchBook(meta); }
+    catch (e) { got = await getKept('book/' + id, null); if (!got || !Array.isArray(got.parts)) throw e; }   // an older copy is better than nothing
+  }
+  const parts = got.parts, images = got.images || {};
   let acc = 0; parts.forEach(c => { c.start = acc; acc += c.words; });
   return BOOKS[id] = { id, title: meta.title, chapters: parts, gloss: meta.gloss || {}, images, total: acc };
 }
