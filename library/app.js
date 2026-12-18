@@ -201,8 +201,8 @@ function showKept(total) {
   total = total == null ? (LIB ? LIB.length : 0) : total;
   const parts = [['grammar', 'القواعد'], ['speaking', 'المحادثة'], ['writing', 'الكتابة']].filter(([k]) => KEPT[k]).map(([, t]) => t);
   const all = keptBooks === total && parts.length === 3;
-  el.textContent = all ? 'كل محتوى المكتبة محفوظ على هذا الجهاز ويفتح بدون إنترنت: ' + total + ' روايات بصورها، والقواعد والمحادثة والكتابة.'
-    : 'محفوظ على هذا الجهاز ويفتح بدون إنترنت: ' + keptBooks + ' من ' + total + ' روايات' + (parts.length ? '، و' + parts.join(' و') : '') + '. يكمل الباقي حين يتوفر الإنترنت.';
+  el.textContent = all ? 'كل محتوى المكتبة محفوظ على هذا الجهاز ويفتح بدون إنترنت: الروايات (' + total + ') بصورها، والقواعد والمحادثة والكتابة.'
+    : 'محفوظ على هذا الجهاز ويفتح بدون إنترنت: ' + keptBooks + ' من ' + total + ' من الروايات' + (parts.length ? '، و' + parts.join(' و') : '') + '. يكمل الباقي حين يتوفر الإنترنت.';
   el.hidden = false;
 }
 window.addEventListener('online', () => { prefetchTry = 0; prefetch(); push(); if (user) { if (!KEPT.speaking) loadSpeaking(); if (!KEPT.writing) loadWriting(); if (!KEPT.grammar) loadGrammar(); } });
