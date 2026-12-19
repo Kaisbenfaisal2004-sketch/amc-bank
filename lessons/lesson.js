@@ -159,24 +159,27 @@ function readPrefs() {
 
 // Screen modes, switched by the screen itself (no setting):
 // - phone held upright: the lesson exactly as designed;
-// - wide screen with a mouse or trackpad (the Mac): the whole lesson drawn larger and wider, in steps with the window size;
+// - computer with a mouse or trackpad (the Mac): the whole lesson drawn larger, the reading column using most of the window,
+//   and the text heavier. The size follows the window width, so it still works with the browser's own zoom turned up;
 // - phone turned sideways: the reading column uses the full width, text the same size as upright.
-const WIDE_Q = '(min-width:1000px) and (min-height:560px) and (hover:hover) and (pointer:fine)';
+const WIDE_Q = '(min-width:700px) and (hover:hover) and (pointer:fine)';
 const LAND_Q = '(orientation:landscape) and (max-height:540px)';
+function deskSize() {
+  const w = innerWidth, kz = Math.min(1.75, Math.max(1, w / 860)), st = document.documentElement.style;
+  st.setProperty('--kz', kz.toFixed(3));
+  st.setProperty('--kcol', Math.round(Math.min(w * 0.9, w - 80)) + 'px');
+}
 function wireScreens() {
   const sheet = !!document.querySelector('.sheet-in');   // the larger lesson design (its own contents sheet inside the page)
   const css = document.createElement('style'); css.id = 'kScreens';
   const side = 'padding-left:max(16px,env(safe-area-inset-left,0px))!important;padding-right:max(16px,env(safe-area-inset-right,0px))!important';
   css.textContent =
-    ':root{--kz:1}' +
-    '@media (min-width:1000px) and (min-height:560px) and (hover:hover) and (pointer:fine){:root{--kz:1.3}}' +
-    '@media (min-width:1200px) and (min-height:620px) and (hover:hover) and (pointer:fine){:root{--kz:1.45}}' +
-    '@media (min-width:1400px) and (min-height:700px) and (hover:hover) and (pointer:fine){:root{--kz:1.6}}' +
     '@media ' + WIDE_Q + '{' +
-      '.app{zoom:var(--kz)}' +
-      (sheet ? '.sheet-in{max-height:calc(82vh / var(--kz))}'
-             : '.app{max-width:640px}#toc{zoom:var(--kz);width:min(calc(88vw / var(--kz)),380px)}#wToast,#kToast{zoom:var(--kz)}') +
-      '#pages img{max-height:calc(78vh / var(--kz));object-fit:contain}' +
+      '.app{zoom:var(--kz,1.3);max-width:calc(var(--kcol,900px) / var(--kz,1.3))!important}' +
+      (sheet ? '.sheet-in{max-height:calc(82vh / var(--kz,1.3))}'
+             : '#toc{zoom:var(--kz,1.3);width:min(calc(88vw / var(--kz,1.3)),380px)}#wToast,#kToast{zoom:var(--kz,1.3)}') +
+      '#pages img{max-height:calc(78vh / var(--kz,1.3));object-fit:contain}' +
+      'html,body{-webkit-font-smoothing:auto!important;-moz-osx-font-smoothing:auto!important}' +
     '}' +
     '@media ' + LAND_Q + '{' +
       '.app{max-width:none!important;' + side + '}' +
@@ -184,6 +187,7 @@ function wireScreens() {
       '#pages img{max-height:78vh;object-fit:contain}' +
     '}';
   document.head.appendChild(css);
+  deskSize(); addEventListener('resize', deskSize);
 }
 function wireReading() {
   let r = readPrefs();
@@ -192,7 +196,7 @@ function wireReading() {
     css.textContent =
       ':root{--fs:18px!important}' +
       '#pages{zoom:' + ZOOMS[r.z] + '}' +
-      (r.bold ? '#pages{font-weight:500}#pages .qa p,#pages figcaption,#pages .wid{font-weight:500}' : '') +
+      (r.bold ? (w => '#pages{font-weight:' + w + '}#pages .qa p,#pages figcaption,#pages .wid{font-weight:' + w + '}')(matchMedia(WIDE_Q).matches ? 600 : 500) : '') +
       '.tools{flex-wrap:wrap}.tools .kz{min-width:3.2em;text-align:center;font-weight:700}' +
       '.tools #kBold[aria-pressed="true"],.tools [data-ktheme][aria-pressed="true"]{background:var(--ink,#15283a);color:var(--bg,#fff);border-color:var(--ink,#15283a)}' +
       '#kAa{font-weight:700;font-size:15px;letter-spacing:0}';

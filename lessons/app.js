@@ -411,6 +411,10 @@ if ('serviceWorker' in navigator) {
   window.addEventListener('load', () => { navigator.serviceWorker.register('sw.js', { scope: './' }).catch(() => {}); });
 }
 
+// list page on the Mac: larger with the window width
+const homeSize = () => document.documentElement.style.setProperty('--kh', Math.min(1.6, Math.max(1, innerWidth / 900)).toFixed(3));
+homeSize(); addEventListener('resize', homeSize);
+
 applyTheme();
 // the same choice may have been changed inside a lesson before coming back
 addEventListener('pageshow', applyTheme);

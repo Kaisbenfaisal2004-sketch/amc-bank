@@ -75,6 +75,10 @@ function applyTextSize(toastIt) {
 document.getElementById('tsz').addEventListener('click', e => { const b = e.target.closest('button'); if (b) { tsi = +b.dataset.i; applyTextSize(false); } });
 document.getElementById('qsize').addEventListener('click', () => { tsi = (tsi + 1) % TS.length; applyTextSize(true); });
 applyTextSize(false);
+// on the Mac: everything larger with the window width, and the column using most of the window
+const deskSize = () => { const w = innerWidth, st = document.documentElement.style; st.setProperty('--kq', Math.min(1.65, Math.max(1, w / 900)).toFixed(3)); st.setProperty('--qcol', Math.round(Math.min(w * 0.9, w - 80)) + 'px'); };
+deskSize(); addEventListener('resize', deskSize);
+try { const qb = document.querySelector('.qbar'); if (qb) new ResizeObserver(() => { if (qb.offsetHeight) document.documentElement.style.setProperty('--qbh', qb.offsetHeight + 'px'); }).observe(qb); } catch (e) {}
 
 /* ---------- motion ---------- */
 const REDUCE = window.matchMedia && matchMedia('(prefers-reduced-motion: reduce)').matches;
@@ -536,6 +540,18 @@ async function start() {
 }
 start();
 
+// pick up a new version of the app as soon as it arrives: check each time the app comes back to the front,
+// and swap to the new version at once if it lands right after opening, otherwise on the next return to the app
+function swUpdates() {
+  const sw = navigator.serviceWorker, t0 = Date.now(), had = !!sw.controller; let due = false;
+  sw.addEventListener('controllerchange', () => { if (!had || due) return; if (Date.now() - t0 < 15000) location.reload(); else due = true; });
+  document.addEventListener('visibilitychange', () => {
+    if (document.visibilityState !== 'visible') return;
+    if (due) { location.reload(); return; }
+    sw.getRegistration().then(r => r && r.update()).catch(() => {});
+  });
+}
 if ('serviceWorker' in navigator) {
+  swUpdates();
   window.addEventListener('load', () => navigator.serviceWorker.register('sw.js').catch(() => {}));
 }

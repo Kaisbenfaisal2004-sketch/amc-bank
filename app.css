@@ -223,3 +223,18 @@ body{font-weight:500}
 .op.dim{opacity:.82}
 .tsz-preview{font-weight:600;color:#000}
 #offmsg{margin-top:10px}
+
+/* ---------- Mac (computer with a mouse or trackpad): larger, heavier text and a wide column, following the window width (app.js sets --kq and --qcol) ---------- */
+@media (min-width:700px) and (hover:hover) and (pointer:fine){
+  html{font-size:calc(16px * var(--ts, 1) * var(--kq, 1.3));-webkit-font-smoothing:auto;-moz-osx-font-smoothing:auto}
+  .wrap{max-width:var(--qcol, 1100px)}
+  body{font-weight:600}
+  .stem{font-weight:700}
+  .op{font-weight:600}
+  .exp .rule,.exp .ans,.tip,.evb,.evb blockquote{font-weight:600}
+  .row .t{font-weight:700}
+  .qbar b{font-size:calc(17px * var(--kq, 1.3))}
+  .qback,.qcopy,.qsize{font-size:calc(15px * var(--kq, 1.3))}
+  .tabbar button{font-size:calc(12px * var(--kq, 1.3))}
+  .dots{top:var(--qbh, calc(52px * var(--kq, 1.3)))}
+}
