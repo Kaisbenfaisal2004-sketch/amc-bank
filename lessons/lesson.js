@@ -125,6 +125,7 @@ function mount(html) {
     return m;
   }));
   for (const a of doc.body.attributes) document.body.setAttribute(a.name, a.value);
+  if (v2) try { wireScreens(); } catch (e) {}   // before the lesson's scripts, so a saved reading place lands in the right layout
   for (const old of scripts) { const s = document.createElement('script'); for (const a of old.attributes) s.setAttribute(a.name, a.value); s.textContent = old.textContent; old.replaceWith(s); }
 }
 
@@ -141,12 +142,48 @@ function mediaToBlobs() {
 }
 
 // reading size and weight for v2 lessons: one setting for every lesson on this device
-const READ_KEY = 'kais-read', ZOOMS = [1, 1.08, 1.16, 1.25, 1.35, 1.45, 1.6];
+// The Mac (a wide window) has its own size setting, because there the whole lesson is already drawn larger.
+const READ_KEY = 'kais-read', READ_WIDE = 'kais-read-wide', ZOOMS = [1, 1.08, 1.16, 1.25, 1.35, 1.45, 1.6];
+const readKey = () => (matchMedia(WIDE_Q).matches ? READ_WIDE : READ_KEY);
 function readPrefs() {
+  const key = readKey();
   let r = { z: 2, bold: true };
-  try { Object.assign(r, JSON.parse(localStorage.getItem(READ_KEY)) || {}); } catch (e) {}
+  try {
+    const base = JSON.parse(localStorage.getItem(READ_KEY)) || {};
+    if (key !== READ_KEY && typeof base.bold === 'boolean') r.bold = base.bold;
+    Object.assign(r, JSON.parse(localStorage.getItem(key)) || {});
+  } catch (e) {}
   r.z = Math.max(0, Math.min(ZOOMS.length - 1, r.z | 0));
   return r;
+}
+
+// Screen modes, switched by the screen itself (no setting):
+// - phone held upright: the lesson exactly as designed;
+// - wide screen with a mouse or trackpad (the Mac): the whole lesson drawn larger and wider, in steps with the window size;
+// - phone turned sideways: the reading column uses the full width, text the same size as upright.
+const WIDE_Q = '(min-width:1000px) and (min-height:560px) and (hover:hover) and (pointer:fine)';
+const LAND_Q = '(orientation:landscape) and (max-height:540px)';
+function wireScreens() {
+  const sheet = !!document.querySelector('.sheet-in');   // the larger lesson design (its own contents sheet inside the page)
+  const css = document.createElement('style'); css.id = 'kScreens';
+  const side = 'padding-left:max(16px,env(safe-area-inset-left,0px))!important;padding-right:max(16px,env(safe-area-inset-right,0px))!important';
+  css.textContent =
+    ':root{--kz:1}' +
+    '@media (min-width:1000px) and (min-height:560px) and (hover:hover) and (pointer:fine){:root{--kz:1.3}}' +
+    '@media (min-width:1200px) and (min-height:620px) and (hover:hover) and (pointer:fine){:root{--kz:1.45}}' +
+    '@media (min-width:1400px) and (min-height:700px) and (hover:hover) and (pointer:fine){:root{--kz:1.6}}' +
+    '@media ' + WIDE_Q + '{' +
+      '.app{zoom:var(--kz)}' +
+      (sheet ? '.sheet-in{max-height:calc(82vh / var(--kz))}'
+             : '.app{max-width:640px}#toc{zoom:var(--kz);width:min(calc(88vw / var(--kz)),380px)}#wToast,#kToast{zoom:var(--kz)}') +
+      '#pages img{max-height:calc(78vh / var(--kz));object-fit:contain}' +
+    '}' +
+    '@media ' + LAND_Q + '{' +
+      '.app{max-width:none!important;' + side + '}' +
+      (sheet ? '' : '.bar{margin-left:calc(-1 * max(16px,env(safe-area-inset-left,0px)));margin-right:calc(-1 * max(16px,env(safe-area-inset-right,0px)));' + side + '}') +
+      '#pages img{max-height:78vh;object-fit:contain}' +
+    '}';
+  document.head.appendChild(css);
 }
 function wireReading() {
   let r = readPrefs();
@@ -162,7 +199,9 @@ function wireReading() {
     const z = document.getElementById('kZ'); if (z) z.textContent = Math.round(ZOOMS[r.z] * 100) + '%';
     const b = document.getElementById('kBold'); if (b) b.setAttribute('aria-pressed', r.bold ? 'true' : 'false');
   };
-  const save = () => { try { localStorage.setItem(READ_KEY, JSON.stringify(r)); } catch (e) {} };
+  const save = () => { try { localStorage.setItem(readKey(), JSON.stringify(r)); } catch (e) {} };
+  // moving between the Mac's size and the phone's size (window made narrower or wider): take that screen's setting
+  try { matchMedia(WIDE_Q).addEventListener('change', () => keep(() => { r = readPrefs(); apply(); })); } catch (e) {}
   // keep the reading place while the text grows or shrinks
   const keep = fn => {
     const ps = Array.from(document.querySelectorAll('#pages p, #pages h3, #pages figure, #pages .wid'));
