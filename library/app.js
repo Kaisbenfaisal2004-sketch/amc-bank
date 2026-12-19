@@ -562,7 +562,19 @@ function tocSheet(tab) {
 document.addEventListener('keydown', e => { if (e.key === 'Escape') { if (!$('sheet').hidden) closeSheet(); else if (readerBook) closeReader(); } });
 
 /* ---------- offline copy of the app ---------- */
+// pick up a new version of the app as soon as it arrives: check each time the app comes back to the front,
+// and swap to the new version at once if it lands right after opening, otherwise on the next return to the app
+function swUpdates() {
+  const sw = navigator.serviceWorker, t0 = Date.now(), had = !!sw.controller; let due = false;
+  sw.addEventListener('controllerchange', () => { if (!had || due) return; if (Date.now() - t0 < 15000) location.reload(); else due = true; });
+  document.addEventListener('visibilitychange', () => {
+    if (document.visibilityState !== 'visible') return;
+    if (due) { location.reload(); return; }
+    sw.getRegistration().then(r => r && r.update()).catch(() => {});
+  });
+}
 if ('serviceWorker' in navigator) {
+  swUpdates();
   window.addEventListener('load', () => { navigator.serviceWorker.register('sw.js', { scope: './' }).catch(() => {}); });
 }
 
