@@ -7,9 +7,9 @@ import { initWrite, setWriteData } from './write.js';
 import { initGrammar, setGrammarData, grammarOpen } from './grammar.js';
 import { startSync, stopSync, flushSync } from './progress.js';
 import { dayKey } from './day.js';
+import { keepRun, endRun, readRun, spans } from './run.js';
 import { getKept, hasKept, putKept, pruneBooks, clearKept } from './kept.js';
 
-const IDLE_MS = 4 * 60 * 1000, IDLE_REFUND = 150;
 const $ = id => document.getElementById(id);
 const pad = n => String(n).padStart(2, '0');
 const esc = s => String(s == null ? '' : s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
@@ -368,7 +368,7 @@ async function importText(text) {
 }
 
 /* ---------- reader ---------- */
-let readerBook = null, curCh = 0, blocksEls = [], paused = true, started = false, idlePaused = false, lastAct = Date.now(), lastTick = Date.now(), sinceSync = 0, wake = null;
+let readerBook = null, curCh = 0, blocksEls = [], paused = true, started = false, lastTick = Date.now(), sinceSync = 0, wake = null;
 function applyPrefs() {
   const r = $('reader'), t = $('rtext');
   if (S.prefs.rt === 'auto') r.removeAttribute('data-rt'); else r.setAttribute('data-rt', S.prefs.rt);
@@ -383,11 +383,15 @@ async function openBook(id) {
   const st = bookState(id); if (!st.last) st.last = Date.now();
   S.ui.open = id; saveLocal(true);
   $('reader').hidden = false; document.body.style.overflow = 'hidden';
-  applyPrefs(); paused = true; started = false; idlePaused = false; lastAct = Date.now(); lastTick = Date.now();
+  applyPrefs(); paused = true; started = false; lastTick = Date.now();
   renderChapter(st.finished ? 0 : Math.min(st.ch, b.chapters.length - 1), st.finished ? 0 : st.blk);
+  // the timer was running when the app was closed by the phone: count the time since, and keep it running
+  const run = readRun('read');
+  if (run && run.book === id) { paused = false; started = true; lastTick = run.at; tick(); } else if (run) endRun('read');
   updateTimer(); askWake();
 }
 function closeReader() {
+  tick(); paused = true; endRun('read');
   savePos(); $('reader').hidden = true; document.body.style.overflow = ''; S.ui.open = null;
   readerBook = null; saveLocal(true); push(); renderHome(); releaseWake(); closeSheet();
 }
@@ -447,26 +451,25 @@ function savePos() {
 }
 let scrollRaf = 0, posT = 0;
 $('rscroll').addEventListener('scroll', () => {
-  activity();
   if (scrollRaf) return;
   scrollRaf = requestAnimationFrame(() => { scrollRaf = 0; updateProg(); clearTimeout(posT); posT = setTimeout(() => { savePos(); schedulePush(8000); }, 600); });
 }, { passive: true });
-['touchstart', 'pointerdown', 'keydown'].forEach(ev => $('reader').addEventListener(ev, activity, { passive: true }));
-function activity() { lastAct = Date.now(); if (idlePaused && !paused) { idlePaused = false; lastTick = Date.now(); updateTimer(); } }
 $('rBack').addEventListener('click', closeReader);
 $('rtext').addEventListener('click', e => { const g = e.target.closest('.gl'); if (g) showWord(g.dataset.g); });
 
 /* ---------- timer ---------- */
-function addTime(sec) {
-  const k = dayKey(); S.days[k] = Math.max(0, (S.days[k] || 0) + sec);
+// counts real time: with the screen off or the app in the background it keeps counting, until you pause it or close the book
+function addTime(sec, k = dayKey()) {
+  S.days[k] = Math.max(0, (S.days[k] || 0) + sec);
   const st = bookState(readerBook.id); st.secs = Math.max(0, (st.secs || 0) + sec);
 }
 function tick() {
-  const now = Date.now(); const dt = Math.min(5, (now - lastTick) / 1000); lastTick = now;
-  if (!readerBook || document.hidden || paused || idlePaused) return;
-  if (now - lastAct > IDLE_MS) { idlePaused = true; addTime(-IDLE_REFUND); saveLocal(); push(); updateTimer(); return; }
+  const now = Date.now(), from = lastTick; lastTick = now;
+  if (!readerBook || paused || now <= from) return;
   const before = S.days[dayKey()] || 0;
-  addTime(dt);
+  let dt = 0;
+  for (const [k, s] of spans(from, now)) { addTime(s, k); dt += s; }
+  keepRun('read', now, { book: readerBook.id });
   const after = S.days[dayKey()] || 0, goal = S.goal * 60;
   if (before < goal && after >= goal) { toast('أتممت هدف اليوم: ' + S.goal + ' دقيقة. أحسنت!'); chime(); saveLocal(true); push(); }
   sinceSync += dt; if (sinceSync >= 60) { sinceSync = 0; saveLocal(); push(); }
@@ -479,25 +482,24 @@ function updateTimer() {
   $('tSub').textContent = done ? 'تم الهدف' : '/ ' + S.goal + ':00';
   $('tPr').style.strokeDashoffset = (94.25 * (1 - Math.min(1, secs / goal))).toFixed(2);
   const t = $('timer'); t.classList.toggle('done', done);
-  const isP = paused || idlePaused; t.classList.toggle('paused', isP);
+  const isP = paused; t.classList.toggle('paused', isP);
   $('tPP').innerHTML = isP ? ICON_PLAY : ICON_PAUSE;
   $('tPP').setAttribute('aria-label', isP ? 'استئناف المؤقت' : 'إيقاف المؤقت مؤقتًا');
-  if (idlePaused) $('tSub').textContent = 'متوقف · المس للمتابعة';
-  else if (paused && !started) $('tSub').textContent = 'اضغط للبدء';
+  if (paused && !started) $('tSub').textContent = 'اضغط للبدء';
   else if (paused) $('tSub').textContent = 'متوقف';
 }
 $('tPP').addEventListener('click', e => {
   e.stopPropagation();
-  if (paused || idlePaused) { paused = false; started = true; idlePaused = false; lastAct = Date.now(); lastTick = Date.now(); }
-  else { paused = true; saveLocal(true); push(); }
+  if (paused) { paused = false; started = true; lastTick = Date.now(); keepRun('read', lastTick, { book: readerBook.id }); }
+  else { tick(); paused = true; endRun('read'); saveLocal(true); push(); }
   updateTimer();
 });
 document.addEventListener('visibilitychange', () => {
-  lastTick = Date.now();
+  tick();                                     // counts the time the screen was off, then goes on
   if (document.hidden) { savePos(); saveLocal(true); push(); }
-  else { lastAct = Date.now(); renderGoal(); if (readerBook) askWake(); if (user && !LIB) refreshLibrary(); if (user && stateErr) watchState(); }
+  else { renderGoal(); if (readerBook) askWake(); if (user && !LIB) refreshLibrary(); if (user && stateErr) watchState(); }
 });
-window.addEventListener('pagehide', () => { savePos(); saveLocal(true); });
+window.addEventListener('pagehide', () => { tick(); savePos(); saveLocal(true); });
 async function askWake() { try { if (navigator.wakeLock && !wake) { wake = await navigator.wakeLock.request('screen'); wake.addEventListener('release', () => { wake = null; }); } } catch (e) { wake = null; } }
 function releaseWake() { try { if (wake) wake.release(); } catch (e) {} wake = null; }
 let actx = null;

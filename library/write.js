@@ -6,6 +6,7 @@
 import { register } from './progress.js';
 import { drawGoal, allDays, dur } from './goalcard.js';
 import { dayKey } from './day.js';
+import { keepRun, endRun, readRun, spans } from './run.js';
 
 const LS = 'kais_write_v1';
 const $ = id => document.getElementById(id);
@@ -38,8 +39,6 @@ if (!D.minsAt) D.minsAt = D.mins === 20 ? 0 : 1;
 // days = seconds written on this device; others = the same for every other device, from the account
 D.days = D.days || {}; D.others = D.others || {};
 D.dev = D.dev || Math.random().toString(36).slice(2, 10);
-// no touch or typing for this long stops the timer, and part of that time is taken back
-const IDLE_MS = 4 * 60 * 1000, IDLE_REFUND = 150;
 let saveT = 0, changed = () => {};
 const save = now => { changed(); const w = () => { try { localStorage.setItem(LS, JSON.stringify(D)); } catch (e) {} }; clearTimeout(saveT); if (now) w(); else saveT = setTimeout(w, 600); };
 
@@ -50,6 +49,7 @@ let wake = null;
 export function setWriteData(d, why) {
   if (d && d.all && Array.isArray(d.all.days) && d.all.days.length) {
     DAYS = d.all.days; THEMES = d.all.themes || {}; STATUS = 'ok';
+    resumeRun();
   } else {
     DAYS = null; STATUS = why || (d ? 'empty' : 'error');
     if (!$('write').hidden) close();
@@ -58,7 +58,8 @@ export function setWriteData(d, why) {
 }
 
 /* ---------- timer: counts down from the set minutes, per topic ---------- */
-const T = { on: false, last: Date.now(), lastAct: Date.now(), rang: {} };
+// counts real time: with the screen off or the app in the background it keeps counting, until you pause it or leave the topic
+const T = { on: false, last: Date.now(), rang: {} };
 // today's topic = the first one not finished yet
 // each day (from 5 AM to 5 AM) has its own topic: the one after the furthest topic worked on before today, kept for the whole day
 const nextDay = () => {
@@ -71,15 +72,11 @@ const nextDay = () => {
 };
 const left = i => D.mins * 60 - (D.used[i] || 0);
 function tick() {
-  const now = Date.now(), dt = Math.min(5, (now - T.last) / 1000); T.last = now;
-  if (view == null || $('write').hidden || document.hidden || !T.on) return;
-  const k = dayKey();
-  if (now - T.lastAct > IDLE_MS) {
-    T.on = false; D.days[k] = Math.max(0, (D.days[k] || 0) - IDLE_REFUND); D.used[view] = Math.max(0, (D.used[view] || 0) - IDLE_REFUND); D.usedAt[view] = now;
-    save(true); updateTimer(); H.toast('أوقفت المؤقت لأنك لم تكتب منذ 4 دقائق.'); return;
-  }
-  D.days[k] = (D.days[k] || 0) + dt;
-  D.used[view] = (D.used[view] || 0) + dt; D.usedAt[view] = now; save();
+  const now = Date.now(), from = T.last; T.last = now;
+  if (view == null || $('write').hidden || !T.on || now <= from) return;
+  let dt = 0;
+  for (const [k, s] of spans(from, now)) { D.days[k] = (D.days[k] || 0) + s; dt += s; }
+  D.used[view] = (D.used[view] || 0) + dt; D.usedAt[view] = now; keepRun('write', now, { view }); save();
   if (left(view) <= 0 && !T.rang[view]) { T.rang[view] = 1; H.chime(); H.toast('انتهت ' + D.mins + ' دقيقة. أكمل جملتك الأخيرة، ثم أوقف المؤقت.'); save(true); }
   updateTimer();
 }
@@ -156,15 +153,14 @@ export function initWrite(helpers) {
     window.visualViewport.addEventListener('resize', () => { fitScreen(); showCaret(); placePill(); });
     window.visualViewport.addEventListener('scroll', () => { fitScreen(); placePill(); });
   }
-  ['pointerdown', 'keydown', 'input', 'touchstart'].forEach(ev => $('write').addEventListener(ev, () => { T.lastAct = Date.now(); }, { passive: true }));
-  $('wrscroll').addEventListener('scroll', () => { T.lastAct = Date.now(); }, { passive: true });
   H = Object.assign(H, helpers || {});
   $('wrOpen').addEventListener('click', () => open(nextDay()));
   $('wrBack').addEventListener('click', back);
   $('wrList').addEventListener('click', () => { leaveDay(); view = null; renderList(); });
   document.addEventListener('keydown', e => { if (e.key === 'Escape' && !$('write').hidden) back(); });
-  document.addEventListener('visibilitychange', () => { T.last = T.lastAct = Date.now(); if (document.hidden) save(true); else { renderCard(); if (!$('write').hidden) askWake(); } });
-  window.addEventListener('pagehide', () => save(true));
+  // counts the time the screen was off, then goes on; a countdown that ended meanwhile shows as finished
+  document.addEventListener('visibilitychange', () => { tick(); if (document.hidden) save(true); else { renderCard(); if (!$('write').hidden) askWake(); } });
+  window.addEventListener('pagehide', () => { tick(); save(true); });
   renderCard();
 }
 const NOT_READY = {
@@ -193,7 +189,17 @@ function close() {
   releaseWake(); save(true); renderCard();
 }
 function back() { if (view == null) { renderDay(nextDay()); return; } close(); }
-function leaveDay() { T.on = false; save(true); }
+function leaveDay() { if (T.on) tick(); T.on = false; endRun('write'); save(true); }
+// the timer was running when the phone closed the app: open that topic again, count the time since, and keep it running
+let resumed = false;
+function resumeRun() {
+  if (resumed) return; resumed = true;
+  const run = readRun('write'); if (!run) return;
+  if (!DAYS[run.view]) { endRun('write'); return; }
+  if ($('write').hidden || view !== run.view) open(run.view);
+  if (left(run.view) <= 0) T.rang[run.view] = 1;        // its end was already announced before the app was closed
+  T.on = true; T.last = run.at; tick(); updateTimer();
+}
 
 /* ---------- one day ---------- */
 function renderDay(i) {
@@ -222,8 +228,8 @@ function renderDay(i) {
   ta.addEventListener('input', () => { if (ta.value) D.drafts[i] = ta.value; else delete D.drafts[i]; D.draftAt[i] = Date.now(); save(); count(); fit(); showCaret(); });
   ['focus', 'click', 'keyup'].forEach(ev => ta.addEventListener(ev, () => setTimeout(showCaret, ev === 'focus' ? 350 : 0)));
   $('wGo').onclick = () => {
-    if (T.on) T.on = false;
-    else { if (left(i) <= 0) { D.used[i] = 0; D.usedAt[i] = Date.now(); delete T.rang[i]; } T.on = true; T.lastAct = Date.now(); }
+    if (T.on) { tick(); T.on = false; endRun('write'); }
+    else { if (left(i) <= 0) { D.used[i] = 0; D.usedAt[i] = Date.now(); delete T.rang[i]; } T.on = true; keepRun('write', Date.now(), { view: i }); }
     T.last = Date.now(); save(true); updateTimer(); if (T.on) ta.focus({ preventScroll: document.activeElement === ta });
   };
   $('wCopy').onclick = () => copy(ta.value, 'نُسخ ما كتبته. الصقه في تطبيق التصحيح.');

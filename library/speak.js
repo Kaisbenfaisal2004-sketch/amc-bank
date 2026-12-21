@@ -5,6 +5,7 @@
 import { register } from './progress.js';
 import { drawGoal, allDays } from './goalcard.js';
 import { dayKey } from './day.js';
+import { keepRun, endRun, readRun, spans } from './run.js';
 
 const LS = 'kais_speak_v1';
 const $ = id => document.getElementById(id);
@@ -13,8 +14,6 @@ const slug = s => s.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, 
 const pad = n => String(n).padStart(2, '0');
 const mmss = s => { s = Math.max(0, Math.floor(s)); return Math.floor(s / 60) + ':' + pad(s % 60); };
 const PREP = 60, TALK = 120, MIN_TALK = 60;
-// talking needs no touching, so the idle stop is longer than the reader's; half of the untouched time is taken back
-const IDLE_MS = 8 * 60 * 1000, IDLE_REFUND = 240;
 const GROUP_AR = { 'People': 'أشخاص', 'Places': 'أماكن', 'Objects': 'أشياء', 'Events and experiences': 'أحداث وتجارب', 'Activities and hobbies': 'أنشطة وهوايات', 'Media and learning': 'كتب وإعلام وتعلّم', 'Plans and ideas': 'خطط وأفكار' };
 const PART_TIP = {
   1: 'أسئلة قصيرة عنك وعن حياتك. أجب بجملتين أو ثلاث، وأضف سببًا أو مثالًا. نحو 20 إلى 30 ثانية لكل سؤال.',
@@ -40,6 +39,7 @@ export function setSpeakData(d, why) {
     };
     ALL_IDS = [1, 2, 3].flatMap(p => TOPICS[p].flatMap(t => t.items.map(x => x.id)));
     STATUS = 'ok';
+    resumeRun();
   } else {
     TOPICS = null; ALL_IDS = [];
     STATUS = why || (d ? 'empty' : 'error');
@@ -64,33 +64,40 @@ let view = null;           // null = list; else { part, ti, qi }
 let loop = 0, wake = null;
 
 /* ---------- daily speaking timer ---------- */
-const T = { on: false, started: false, idle: false, lastAct: Date.now(), lastTick: Date.now() };
+// counts real time: with the screen off or the app in the background it keeps counting, until you pause it or leave
+const T = { on: false, started: false, lastTick: Date.now() };
 const today = () => { const k = dayKey(); return Object.values(D.others).reduce((a, d) => a + (d[k] || 0), D.days[k] || 0); };
 function tick() {
-  const now = Date.now(), dt = Math.min(5, (now - T.lastTick) / 1000); T.lastTick = now;
-  if ($('speak').hidden || document.hidden || !T.on || T.idle) return;
-  if (now - T.lastAct > IDLE_MS) {
-    T.idle = true; const k = dayKey(); D.days[k] = Math.max(0, (D.days[k] || 0) - IDLE_REFUND); save(true); updateTimer(); return;
-  }
-  const before = today(), k = dayKey(); D.days[k] = (D.days[k] || 0) + dt;
+  const now = Date.now(), from = T.lastTick; T.lastTick = now;
+  if ($('speak').hidden || !T.on || now <= from) return;
+  const before = today();
+  for (const [k, s] of spans(from, now)) D.days[k] = (D.days[k] || 0) + s;
+  keepRun('speak', now);
   const goal = D.goal * 60;
-  if (before < goal && before + dt >= goal) { H.toast('أتممت هدف المحادثة اليوم: ' + D.goal + ' دقيقة. أحسنت!'); H.chime(); save(true); }
+  if (before < goal && today() >= goal) { H.toast('أتممت هدف المحادثة اليوم: ' + D.goal + ' دقيقة. أحسنت!'); H.chime(); save(true); }
   else save();
   updateTimer();
 }
 setInterval(tick, 1000);
-function activity() { T.lastAct = Date.now(); if (T.idle && T.on) { T.idle = false; T.lastTick = Date.now(); updateTimer(); } }
-function startTimer() { if (T.on && !T.idle) return; T.on = true; T.started = true; T.idle = false; T.lastAct = T.lastTick = Date.now(); updateTimer(); }
-function pauseTimer() { if (!T.on) return; T.on = false; save(true); updateTimer(); }
+function startTimer() { if (T.on) return; T.on = true; T.started = true; T.lastTick = Date.now(); keepRun('speak', T.lastTick); updateTimer(); }
+function pauseTimer() { if (!T.on) return; tick(); T.on = false; endRun('speak'); save(true); updateTimer(); }
+// the timer was running when the phone closed the app: open speaking again, count the time since, and keep it running
+let resumed = false;
+function resumeRun() {
+  if (resumed) return; resumed = true;
+  const run = readRun('speak'); if (!run) return;
+  if ($('speak').hidden) open();
+  T.on = true; T.started = true; T.lastTick = run.at; tick(); updateTimer();
+}
 function updateTimer() {
   const secs = Math.floor(today()), goal = D.goal * 60, done = secs >= goal;
   $('sTime').textContent = mmss(secs);
   $('sPr').style.strokeDashoffset = (94.25 * (1 - Math.min(1, secs / goal))).toFixed(2);
   const t = $('sTimer'); t.classList.toggle('done', done);
-  const isP = !T.on || T.idle; t.classList.toggle('paused', isP);
+  const isP = !T.on; t.classList.toggle('paused', isP);
   $('sPP').innerHTML = isP ? ICON_PLAY : ICON_PAUSE;
   $('sPP').setAttribute('aria-label', isP ? 'شغّل مؤقت المحادثة' : 'أوقف مؤقت المحادثة مؤقتًا');
-  $('sSub').textContent = T.idle ? 'متوقف · المس للمتابعة' : (!T.on && !T.started) ? 'اضغط للبدء' : !T.on ? 'متوقف' : done ? 'تم الهدف' : '/ ' + D.goal + ':00';
+  $('sSub').textContent = (!T.on && !T.started) ? 'اضغط للبدء' : !T.on ? 'متوقف' : done ? 'تم الهدف' : '/ ' + D.goal + ':00';
 }
 
 /* ---------- Part 2 phases ---------- */
@@ -102,16 +109,14 @@ export function initSpeak(helpers) {
   H = Object.assign(H, helpers || {});
   $('spkOpen').addEventListener('click', open);
   $('spBack').addEventListener('click', back);
-  $('sPP').addEventListener('click', e => { e.stopPropagation(); if (!T.on || T.idle) startTimer(); else pauseTimer(); });
-  ['touchstart', 'pointerdown', 'keydown'].forEach(ev => $('speak').addEventListener(ev, activity, { passive: true }));
-  $('spscroll').addEventListener('scroll', activity, { passive: true });
+  $('sPP').addEventListener('click', e => { e.stopPropagation(); if (!T.on) startTimer(); else pauseTimer(); });
   document.addEventListener('keydown', e => { if (e.key === 'Escape' && !$('speak').hidden) back(); });
   document.addEventListener('visibilitychange', () => {
-    T.lastTick = Date.now();
-    if (document.hidden) { save(true); if (!$('speak').hidden) leaveAppMidCard(); }
-    else { T.lastAct = Date.now(); renderCard(); if (!$('speak').hidden) askWake(); }
+    tick();                                   // counts the time the screen was off, then goes on
+    if (document.hidden) save(true);
+    else { renderCard(); if (!$('speak').hidden) askWake(); }
   });
-  window.addEventListener('pagehide', () => save(true));
+  window.addEventListener('pagehide', () => { tick(); save(true); });
   renderCard();
 }
 const NOT_READY = {
@@ -153,13 +158,6 @@ function close() {
 }
 function back() { if (view) { leaveItem(); view = null; renderList(); } else close(); }
 function leaveItem() { clearInterval(loop); loop = 0; P.phase = 'idle'; }
-// leaving the app in the middle of a Part 2 card: stop its clock where it is
-function leaveAppMidCard() {
-  if (!view || view.part !== 2) return;
-  const it = TOPICS[2][view.ti].items[0];
-  if (P.phase === 'talk') endTalk(it);
-  else if (P.phase === 'prep') { clearInterval(loop); loop = 0; P.phase = 'idle'; renderP2(it); }
-}
 
 /* ---------- list ---------- */
 function topicDone(t) { return t.items.filter(x => D.done[x.id]).length; }
@@ -181,7 +179,7 @@ function renderList() {
   });
   h += '</div>';
   h += '<div class="card sp-goal"><span>هدفي اليومي في المحادثة</span><div class="step"><button id="sgM" aria-label="أنقص الهدف">−</button><b class="num" id="sgV">' + D.goal + ' د</b><button id="sgP" aria-label="زد الهدف">+</button></div></div>';
-  h += '<p class="sp-tip">اضغط زر المؤقت في الأسفل حين تبدأ الكلام، وأوقفه حين تتوقف. وإذا لم تلمس الشاشة 8 دقائق يتوقف وحده، ولا يحسب نصف تلك المدة، ثم يكمل حين تلمس الشاشة.</p>';
+  h += '<p class="sp-tip">اضغط زر المؤقت في الأسفل حين تبدأ الكلام، وأوقفه حين تتوقف. لا يتوقف إلا حين توقفه أنت، ويبقى يعدّ حتى لو انطفأت الشاشة.</p>';
   $('spbody').innerHTML = h;
   $('spscroll').scrollTop = 0;
   $('spParts').onclick = e => { const b = e.target.closest('button'); if (!b) return; D.part = +b.dataset.p; save(); renderList(); };
@@ -257,7 +255,7 @@ function renderItem() {
   $('spbody').innerHTML = h;
   $('spDone').onclick = () => { mark(it.id, !D.done[it.id]); renderDone(it.id); };
   // moving on while the timer runs means the question was answered
-  const answered = () => { if (part !== 2 && T.on && !T.idle && !D.done[it.id]) mark(it.id, true); };
+  const answered = () => { if (part !== 2 && T.on && !D.done[it.id]) mark(it.id, true); };
   const prev = $('spPrev'), next = $('spNext'), list = $('spList');
   if (prev) prev.onclick = () => qi > 0 ? go(part, ti, qi - 1) : go(part, ti - 1, TOPICS[part][ti - 1].items.length - 1);
   if (next) next.onclick = () => { answered(); last ? go(part, ti + 1, 0) : go(part, ti, qi + 1); };
@@ -285,7 +283,7 @@ function renderP2(it) {
     const step = () => {
       const left = PREP - (Date.now() - P.t0) / 1000;
       setRing('spRing', left / PREP, mmss(Math.ceil(left)), 'باقي للتحضير');
-      if (left <= 0) startTalk(it);
+      if (left <= 0) startTalk(it, P.t0 + PREP * 1000);
     };
     step(); loop = setInterval(step, 250);
     $('spSkip').onclick = () => startTalk(it);
@@ -298,7 +296,7 @@ function renderP2(it) {
       const el = (Date.now() - P.t0) / 1000;
       setRing('spRing', Math.min(1, el / TALK), mmss(el), 'من 2:00');
       if (el >= MIN_TALK && !P.warned) { P.warned = true; const s = $('spSt'); if (s) s.textContent = 'تجاوزت دقيقة. أكمل حتى الدقيقتين إن استطعت.'; }
-      if (el >= TALK) { H.chime(); endTalk(it); }
+      if (el >= TALK) { H.chime(); endTalk(it, P.t0 + TALK * 1000); }
     };
     step(); loop = setInterval(step, 250);
     $('spEnd').onclick = () => endTalk(it);
@@ -309,14 +307,14 @@ function renderP2(it) {
     '<button class="btn wide ghost" id="spAgain">أعد المحاولة</button>';
   $('spAgain').onclick = () => { P.phase = 'idle'; renderP2(it); };
 }
-function startTalk(it) {
+function startTalk(it, t0 = Date.now()) {
   clearInterval(loop); loop = 0; H.chime(); startTimer();
-  P.phase = 'talk'; P.warned = false; P.t0 = Date.now();
+  P.phase = 'talk'; P.warned = false; P.t0 = Math.min(t0, Date.now());
   if (view && view.part === 2) renderP2(it);
 }
-function endTalk(it) {
+function endTalk(it, end = Date.now()) {
   clearInterval(loop); loop = 0;
-  P.secs = (Date.now() - P.t0) / 1000; P.phase = 'done';
+  P.secs = (Math.min(end, Date.now()) - P.t0) / 1000; P.phase = 'done';
   if (P.secs >= 30) { mark(it.id, true); renderDone(it.id); }
   if (view && view.part === 2) renderP2(it);
 }
