@@ -282,6 +282,12 @@ button:focus-visible,a:focus-visible,input:focus-visible{outline:2px solid var(-
 .wr-how{background:var(--surface);border:1px solid var(--line);border-radius:var(--radius);padding:12px 16px}
 .wr-how summary{cursor:pointer;font-weight:600;color:var(--accent)}
 .wr-how p{margin:10px 0 0;font-size:.92rem;line-height:1.8;color:var(--fg)}
+.wr-th{font-size:.85rem;color:var(--muted);margin-bottom:8px}
+.wr-tabs{display:flex;flex-wrap:wrap;gap:8px}
+.wr-tab{font:inherit;font-size:.9rem;font-weight:600;padding:9px 14px;border-radius:99px;border:1px solid var(--line);background:var(--surface);color:var(--fg);cursor:pointer}
+.wr-tab small{font-weight:400;color:var(--muted)}
+.wr-tab.on{border-color:var(--accent);background:color-mix(in srgb,var(--accent) 12%,transparent)}
+.wr-tab.add{border-style:dashed;border-color:var(--accent);color:var(--accent)}
 .wr-timer{padding:16px;display:flex;flex-direction:column;align-items:center;gap:12px}
 .wr-timer .sp-ring .pr{stroke:var(--accent)}
 .wr-timer .sp-ring.over .pr{stroke:var(--good)}

@@ -1,5 +1,6 @@
-// Writing practice: one IELTS Task 2 style essay topic per day for a year, a 20-minute timer, a text box,
-// and buttons that copy the essay for correction elsewhere.
+// Writing practice: one IELTS Task 2 style essay topic per day for a year, a 20-minute daily timer, a text box,
+// and buttons that copy the essay for correction elsewhere. The timer belongs to the day, not to one topic,
+// so more topics can be chosen and written about while it keeps running.
 // The topics live in the owner's Firebase account (library/_writing), like the books — never in these public files.
 // Drafts and progress are kept on the device and synced through the account (progress.js).
 
@@ -43,7 +44,8 @@ let saveT = 0, changed = () => {};
 const save = now => { changed(); const w = () => { try { localStorage.setItem(LS, JSON.stringify(D)); } catch (e) {} }; clearTimeout(saveT); if (now) w(); else saveT = setTimeout(w, 600); };
 
 let H = { toast: () => {}, chime: () => {} };
-let view = null;          // null = list; else day index
+let view = null;          // the topic being written (kept while the list of topics is shown)
+let listing = false;      // the list of all topics is on screen
 let wake = null;
 
 export function setWriteData(d, why) {
@@ -57,27 +59,33 @@ export function setWriteData(d, why) {
   renderCard();
 }
 
-/* ---------- timer: counts down from the set minutes, per topic ---------- */
-// counts real time: with the screen off or the app in the background it keeps counting, until you pause it or leave the topic
-const T = { on: false, last: Date.now(), rang: {} };
-// today's topic = the first one not finished yet
-// each day (from 5 AM to 5 AM) has its own topic: the one after the furthest topic worked on before today, kept for the whole day
+/* ---------- timer: counts down from the set minutes, once a day, over all the topics written that day ---------- */
+// counts real time: with the screen off or the app in the background it keeps counting, until you pause it or leave writing
+const T = { on: false, last: Date.now(), rang: '' };
+// each day (from 5 AM to 5 AM) has its own first topic, kept for the whole day: the next one not yet worked on after
+// the previous day's first topic (so extra topics picked from the list don't make the days jump ahead)
 const nextDay = () => {
   const k = dayKey();
   if (!D.cur || D.cur.k !== k) {
     const worked = [...Object.keys(D.done), ...Object.keys(D.drafts), ...Object.keys(D.used).filter(i => D.used[i] > 0)].map(Number);
-    D.cur = { k, i: Math.min(DAYS.length - 1, worked.length ? Math.max(...worked) + 1 : 0) }; save(true);
+    let i = D.cur ? D.cur.i : worked.length ? Math.max(...worked) + 1 : 0;
+    while (worked.includes(i)) i++;
+    D.cur = { k, i: Math.min(DAYS.length - 1, i) }; save(true);
   }
   return D.cur.i;
 };
-const left = i => D.mins * 60 - (D.used[i] || 0);
+const todaySecs = () => allDays(D.days, D.others)[dayKey()] || 0;
+const left = () => D.mins * 60 - todaySecs();
+// the topics written about today, plus the one that is open
+const todayTopics = () => Object.keys(D.drafts).map(Number).filter(i => DAYS[i] && D.draftAt[i] > 2 && dayKey(new Date(D.draftAt[i])) === dayKey())
+  .concat(view == null ? [] : [view]).filter((i, k, a) => a.indexOf(i) === k).sort((a, b) => a - b);
 function tick() {
   const now = Date.now(), from = T.last; T.last = now;
   if (view == null || $('write').hidden || !T.on || now <= from) return;
   let dt = 0;
   for (const [k, s] of spans(from, now)) { D.days[k] = (D.days[k] || 0) + s; dt += s; }
   D.used[view] = (D.used[view] || 0) + dt; D.usedAt[view] = now; keepRun('write', now, { view }); save();
-  if (left(view) <= 0 && !T.rang[view]) { T.rang[view] = 1; H.chime(); H.toast('انتهت ' + D.mins + ' دقيقة. أكمل جملتك الأخيرة، ثم أوقف المؤقت.'); save(true); }
+  if (left() <= 0 && T.rang !== dayKey()) { T.rang = dayKey(); H.chime(); H.toast('انتهت ' + D.mins + ' دقيقة. أكمل جملتك الأخيرة، ثم أوقف المؤقت.'); save(true); }
   updateTimer();
 }
 setInterval(tick, 1000);
@@ -115,39 +123,61 @@ const ICON_PAUSE = '<svg viewBox="0 0 14 14" fill="currentColor"><rect x="2" y="
 const ICON_PLAY = '<svg viewBox="0 0 14 14" fill="currentColor"><path d="M3 1.5v11l9.5-5.5z"/></svg>';
 function placePill() {
   const pill = $('wPill'), ring = $('wRing');
-  if (view == null || $('write').hidden || !ring) { pill.hidden = true; return; }
+  if (view == null || $('write').hidden || (!listing && !ring)) { pill.hidden = true; return; }
   // the part of the screen that can really be seen: a phone keyboard pushes and shrinks it
   const vv = window.visualViewport, top = vv ? vv.offsetTop : 0, bottom = top + (vv ? vv.height : window.innerHeight);
   const bar = $('write').querySelector('.rbar').getBoundingClientRect().bottom, from = Math.max(top, bar);
-  const r = ring.getBoundingClientRect(), mid = r.top + r.height / 2;
-  pill.hidden = mid > from && mid < bottom;
+  const r = !listing && ring.getBoundingClientRect(), mid = r && r.top + r.height / 2;
+  pill.hidden = !!r && mid > from && mid < bottom;     // on the list there is no big timer, so the small one stays
   pill.style.top = (from + 8) + 'px';
 }
 function updateTimer() {
-  if (view == null || !$('wTime')) { placePill(); return; }
-  const l = left(view), tot = D.mins * 60, over = l <= 0;
-  $('wTime').textContent = over ? (T.on ? '+' + mmss(-l) : '0:00') : mmss(l);
-  $('wPr').style.strokeDashoffset = (326.7 * Math.min(1, Math.max(0, (tot - l) / tot))).toFixed(1);
-  $('wRing').classList.toggle('over', over);
-  $('wTot').textContent = 'كتبت اليوم ' + dur(allDays(D.days, D.others)[dayKey()] || 0) + ' · الإجمالي ' + dur(Object.values(allDays(D.days, D.others)).reduce((a, b) => a + b, 0));
-  $('wSub').textContent = over ? (T.on ? 'وقت إضافي' : 'انتهى الوقت') : T.on ? 'الوقت المتبقي' : (D.used[view] ? 'متوقف' : 'اضغط «ابدأ» ثم اكتب');
-  const b = $('wGo');
-  b.textContent = T.on ? 'إيقاف مؤقت' : over ? 'أعد المؤقت' : D.used[view] ? 'تابع' : 'ابدأ ' + D.mins + ' دقيقة';
-  b.classList.toggle('ghost', T.on);
-  $('wpTime').textContent = $('wTime').textContent;
-  $('wpPr').style.strokeDashoffset = (94.25 * (1 - Math.min(1, Math.max(0, (tot - l) / tot)))).toFixed(2);
+  if (view == null) { placePill(); return; }
+  const today = todaySecs(), tot = D.mins * 60, l = tot - today, over = l <= 0;
+  const time = over ? '+' + mmss(-l) : mmss(l), done = Math.min(1, Math.max(0, today / tot));
+  if (!listing && $('wTime')) {
+    $('wTime').textContent = time;
+    $('wPr').style.strokeDashoffset = (326.7 * done).toFixed(1);
+    $('wRing').classList.toggle('over', over);
+    $('wTot').textContent = 'كتبت اليوم ' + dur(today) + ' · الإجمالي ' + dur(Object.values(allDays(D.days, D.others)).reduce((a, b) => a + b, 0));
+    $('wSub').textContent = over ? (T.on ? 'وقت إضافي' : 'انتهى الوقت') : T.on ? 'الوقت المتبقي' : (today ? 'متوقف' : 'اضغط «ابدأ» ثم اكتب');
+    const b = $('wGo');
+    b.textContent = T.on ? 'إيقاف مؤقت' : today ? 'تابع' : 'ابدأ ' + D.mins + ' دقيقة';
+    b.classList.toggle('ghost', T.on);
+  }
+  $('wpTime').textContent = time;
+  $('wpPr').style.strokeDashoffset = (94.25 * (1 - done)).toFixed(2);
   $('wPill').classList.toggle('done', over);
   $('wPill').classList.toggle('paused', !T.on);
   $('wpPP').innerHTML = T.on ? ICON_PAUSE : ICON_PLAY;
   $('wpPP').setAttribute('aria-label', T.on ? 'أوقف المؤقت' : 'شغّل المؤقت');
   placePill();
 }
+function toggle() {
+  if (T.on) { tick(); T.on = false; endRun('write'); }
+  else { if (left() <= 0) T.rang = dayKey(); T.on = true; keepRun('write', Date.now(), { view }); }
+  T.last = Date.now(); save(true); updateTimer();
+}
+// the topics written today, to move between them; the timer keeps running
+function renderToday() {
+  const box = $('wToday'); if (!box) return;
+  const list = todayTopics();
+  box.innerHTML = '<div class="wr-th">مواضيع اليوم</div><div class="wr-tabs">' +
+    list.map(i => '<button class="wr-tab' + (i === view ? ' on' : '') + '" data-i="' + i + '"' + (i === view ? ' aria-current="true"' : '') + '>الموضوع ' + DAYS[i].n + ' <small class="num">' + words(D.drafts[i] || '') + ' كلمة</small></button>').join('') +
+    '<button class="wr-tab add" id="wAdd">+ موضوع آخر</button></div>' +
+    (list.filter(i => D.drafts[i]).length > 1 ? '<button class="btn ghost wide" id="wCopyAll">انسخ كل مقالات اليوم مع مواضيعها</button>' : '');
+  box.querySelectorAll('[data-i]').forEach(b => { b.onclick = () => { if (+b.dataset.i !== view) go(+b.dataset.i); }; });
+  $('wAdd').onclick = showList;
+  const all = $('wCopyAll');
+  if (all) all.onclick = () => copy(todayTopics().filter(i => D.drafts[i]).map(i => 'Task: ' + DAYS[i].p + '\n\nMy essay:\n' + D.drafts[i]).join('\n\n----------\n\n'), 'نُسخت مقالات اليوم مع مواضيعها.');
+}
+function showList() { tick(); save(true); listing = true; renderList(); updateTimer(); }
 
 /* ---------- open / close ---------- */
 export function initWrite(helpers) {
   changed = register('write', { cloud, merge });
   $('wpPP').addEventListener('pointerdown', e => e.preventDefault());      // keeps the keyboard open
-  $('wpPP').addEventListener('click', () => { const b = $('wGo'); if (b) b.click(); });
+  $('wpPP').addEventListener('click', toggle);
   $('wrscroll').addEventListener('scroll', placePill, { passive: true });
   if (window.visualViewport) {
     window.visualViewport.addEventListener('resize', () => { fitScreen(); showCaret(); placePill(); });
@@ -156,7 +186,7 @@ export function initWrite(helpers) {
   H = Object.assign(H, helpers || {});
   $('wrOpen').addEventListener('click', () => open(nextDay()));
   $('wrBack').addEventListener('click', back);
-  $('wrList').addEventListener('click', () => { leaveDay(); view = null; renderList(); });
+  $('wrList').addEventListener('click', showList);
   document.addEventListener('keydown', e => { if (e.key === 'Escape' && !$('write').hidden) back(); });
   // counts the time the screen was off, then goes on; a countdown that ended meanwhile shows as finished
   document.addEventListener('visibilitychange', () => { tick(); if (document.hidden) save(true); else { renderCard(); if (!$('write').hidden) askWake(); } });
@@ -170,7 +200,7 @@ const NOT_READY = {
   error: 'تعذّر تحميل المواضيع. افتح التطبيق وأنت متصل بالإنترنت مرة واحدة.',
 };
 export function renderCard() {
-  drawGoal($('wrGoal'), { days: allDays(D.days, D.others), goal: D.mins, what: 'كتابة', hint: 'افتح موضوع اليوم واضغط «ابدأ».' });
+  drawGoal($('wrGoal'), { days: allDays(D.days, D.others), goal: D.mins, what: 'كتابة', hint: 'افتح موضوع اليوم واضغط «ابدأ»، وأضف مواضيع أخرى متى شئت.' });
   if (STATUS !== 'ok') { $('wrCount').textContent = ''; $('wrTitle').textContent = 'تدرّب على كتابة المقالات'; $('wrSub').textContent = NOT_READY[STATUS]; $('wrBar').style.width = '0%'; return; }
   const n = Object.keys(D.done).length, k = nextDay(), d = DAYS[k];
   $('wrCount').textContent = n + ' من ' + DAYS.length;
@@ -185,10 +215,10 @@ function open(i) {
   renderDay(i); askWake();
 }
 function close() {
-  leaveDay(); view = null; $('wPill').hidden = true; $('write').hidden = true; $('write').removeAttribute('style'); document.body.style.overflow = '';
+  leaveDay(); view = null; listing = false; $('wPill').hidden = true; $('write').hidden = true; $('write').removeAttribute('style'); document.body.style.overflow = '';
   releaseWake(); save(true); renderCard();
 }
-function back() { if (view == null) { renderDay(nextDay()); return; } close(); }
+function back() { if (listing) { renderDay(view == null ? nextDay() : view); return; } close(); }
 function leaveDay() { if (T.on) tick(); T.on = false; endRun('write'); save(true); }
 // the timer was running when the phone closed the app: open that topic again, count the time since, and keep it running
 let resumed = false;
@@ -197,19 +227,21 @@ function resumeRun() {
   const run = readRun('write'); if (!run) return;
   if (!DAYS[run.view]) { endRun('write'); return; }
   if ($('write').hidden || view !== run.view) open(run.view);
-  if (left(run.view) <= 0) T.rang[run.view] = 1;        // its end was already announced before the app was closed
+  if (left() <= 0) T.rang = dayKey();        // its end was already announced before the app was closed
   T.on = true; T.last = run.at; tick(); updateTimer();
 }
 
 /* ---------- one day ---------- */
 function renderDay(i) {
-  leaveDay(); view = i; const d = DAYS[i], done = !!D.done[i];
-  $('wrHead').textContent = 'اليوم ' + d.n;
+  if (T.on) { tick(); keepRun('write', Date.now(), { view: i }); }     // changing topic does not stop the timer
+  view = i; listing = false; const d = DAYS[i], done = !!D.done[i];
+  $('wrHead').textContent = 'الموضوع ' + d.n;
   const ty = TYPE[d.ty];
   $('wrbody').innerHTML =
     '<div class="sp-meta">' + PHASE[d.ph] + '</div>' +
     '<div class="wr-chips"><span class="chip">' + ty[0] + '</span><span class="chip">' + esc(THEMES[d.th] || d.th) + '</span></div>' +
     '<div class="card wr-task ltr">' + esc(d.p) + '</div>' +
+    '<div id="wToday"></div>' +
     '<details class="wr-how"><summary>كيف أكتب هذا النوع؟</summary><p>' + ty[1] + '</p><p>في الامتحان الحقيقي عندك 40 دقيقة و250 كلمة على الأقل. في ' + D.mins + ' دقيقة اجعل هدفك 150 كلمة أولًا، ثم زِد مع الأيام.</p></details>' +
     '<div class="card wr-timer"><div class="sp-ring" id="wRing"><svg viewBox="0 0 120 120"><circle class="tr" cx="60" cy="60" r="52" fill="none" stroke-width="10"/><circle class="pr" id="wPr" cx="60" cy="60" r="52" fill="none" stroke-width="10" stroke-linecap="round" stroke-dasharray="326.7" stroke-dashoffset="0"/></svg><div class="lbl"><b class="num" id="wTime"></b><span id="wSub"></span></div></div>' +
     '<button class="btn wide" id="wGo"></button><div class="wr-tot num" id="wTot"></div></div>' +
@@ -217,7 +249,7 @@ function renderDay(i) {
     '<div class="wr-count"><span id="wWords" class="num"></span></div>' +
     '<div class="wr-copy"><button class="btn" id="wCopy">انسخ ما كتبت</button><button class="btn ghost" id="wCopyT">انسخ مع الموضوع</button></div>' +
     '<button class="sp-done" id="wDone" aria-pressed="' + done + '">' + (done ? '✓ أنهيت هذا الموضوع' : 'أنهيت هذا الموضوع') + '</button>' +
-    '<div class="sp-nav">' + (i > 0 ? '<button id="wPrev">اليوم السابق</button>' : '<span></span>') + (i < DAYS.length - 1 ? '<button class="pri" id="wNext">اليوم التالي</button>' : '<span></span>') + '</div>';
+    '<div class="sp-nav">' + (i > 0 ? '<button id="wPrev">الموضوع السابق</button>' : '<span></span>') + (i < DAYS.length - 1 ? '<button class="pri" id="wNext">الموضوع التالي</button>' : '<span></span>') + '</div>';
   const ta = $('wText');
   ta.value = D.drafts[i] || '';
   const count = () => { const n = words(ta.value); $('wWords').textContent = n + (n === 1 ? ' كلمة' : ' كلمة') + (n >= 250 ? ' · وصلت إلى طول الامتحان' : n >= 150 ? ' · تجاوزت 150' : ''); };
@@ -225,24 +257,21 @@ function renderDay(i) {
   const fit = () => { const sc = $('wrscroll'), y = sc.scrollTop; ta.style.height = 'auto'; ta.style.height = Math.max(ta.scrollHeight + 2, 260) + 'px'; sc.scrollTop = y; };
   count(); requestAnimationFrame(fit);
   ta.addEventListener('wr-sync', () => { count(); fit(); });
-  ta.addEventListener('input', () => { if (ta.value) D.drafts[i] = ta.value; else delete D.drafts[i]; D.draftAt[i] = Date.now(); save(); count(); fit(); showCaret(); });
+  ta.addEventListener('input', () => { if (ta.value) D.drafts[i] = ta.value; else delete D.drafts[i]; D.draftAt[i] = Date.now(); save(); count(); fit(); renderToday(); showCaret(); });
   ['focus', 'click', 'keyup'].forEach(ev => ta.addEventListener(ev, () => setTimeout(showCaret, ev === 'focus' ? 350 : 0)));
-  $('wGo').onclick = () => {
-    if (T.on) { tick(); T.on = false; endRun('write'); }
-    else { if (left(i) <= 0) { D.used[i] = 0; D.usedAt[i] = Date.now(); delete T.rang[i]; } T.on = true; keepRun('write', Date.now(), { view: i }); }
-    T.last = Date.now(); save(true); updateTimer(); if (T.on) ta.focus({ preventScroll: document.activeElement === ta });
-  };
+  $('wGo').onclick = () => { toggle(); if (T.on) ta.focus({ preventScroll: document.activeElement === ta }); };
   $('wCopy').onclick = () => copy(ta.value, 'نُسخ ما كتبته. الصقه في تطبيق التصحيح.');
   $('wCopyT').onclick = () => copy('Task: ' + d.p + '\n\nMy essay:\n' + ta.value, 'نُسخ الموضوع مع مقالتك. الصقهما في تطبيق التصحيح.');
   $('wDone').onclick = () => {
     if (D.done[i]) { delete D.done[i]; D.off[i] = Date.now(); } else { D.done[i] = Date.now(); delete D.off[i]; }
     save(true); const b = $('wDone'); b.setAttribute('aria-pressed', !!D.done[i]); b.textContent = D.done[i] ? '✓ أنهيت هذا الموضوع' : 'أنهيت هذا الموضوع';
-    if (D.done[i]) H.toast('أحسنت! سُجّل اليوم ' + d.n + ' منتهيًا.');
+    if (D.done[i]) H.toast('أحسنت! سُجّل الموضوع ' + d.n + ' منتهيًا.');
   };
   const prev = $('wPrev'), next = $('wNext');
   if (prev) prev.onclick = () => go(i - 1);
   if (next) next.onclick = () => go(i + 1);
   $('wrscroll').scrollTop = 0;
+  renderToday();
   updateTimer();
 }
 function go(i) { renderDay(i); }
@@ -287,18 +316,18 @@ function merge(r) {
   try { localStorage.setItem(LS, JSON.stringify(D)); } catch (e) {}
   renderCard();
   if ($('write').hidden || STATUS !== 'ok') return;
-  if (view == null) { const y = $('wrscroll').scrollTop; renderList(); requestAnimationFrame(() => { $('wrscroll').scrollTop = y; }); return; }
+  if (listing) { const y = $('wrscroll').scrollTop; renderList(); requestAnimationFrame(() => { $('wrscroll').scrollTop = y; }); return; }
   const ta = $('wText'), text = D.drafts[view] || '';
   if (ta && ta.value !== text) { ta.value = text; ta.dispatchEvent(new Event('wr-sync')); }
   const b = $('wDone'); if (b) { b.setAttribute('aria-pressed', !!D.done[view]); b.textContent = D.done[view] ? '✓ أنهيت هذا الموضوع' : 'أنهيت هذا الموضوع'; }
+  renderToday();
   updateTimer();
 }
 
 /* ---------- all days ---------- */
 function renderList() {
-  $('wPill').hidden = true;
   $('wrHead').textContent = 'كل المواضيع';
-  let h = '<div class="card sp-goal"><span>مدة الكتابة لكل موضوع</span><div class="step"><button id="wmM" aria-label="أنقص المدة">−</button><b class="num" id="wmV">' + D.mins + ' د</b><button id="wmP" aria-label="زد المدة">+</button></div></div>';
+  let h = '<div class="card sp-goal"><span>مدة الكتابة في اليوم</span><div class="step"><button id="wmM" aria-label="أنقص المدة">−</button><b class="num" id="wmV">' + D.mins + ' د</b><button id="wmP" aria-label="زد المدة">+</button></div></div>';
   h += '<p class="sp-tip">رتّبت المواضيع على أربع مراحل تزداد صعوبة. وفي كل مرحلة يتغيّر نوع المقالة كل يوم، ولا يتكرّر المجال نفسه قبل أسبوع.</p>';
   let ph = 0;
   h += '<div class="sp-list">';
@@ -308,7 +337,7 @@ function renderList() {
   });
   h += '</div>';
   $('wrbody').innerHTML = h;
-  const setM = x => { D.mins = Math.min(60, Math.max(5, D.mins + x)); D.minsAt = Date.now(); save(); $('wmV').textContent = D.mins + ' د'; renderCard(); };
+  const setM = x => { D.mins = Math.min(60, Math.max(5, D.mins + x)); D.minsAt = Date.now(); save(); $('wmV').textContent = D.mins + ' د'; renderCard(); updateTimer(); };
   $('wmM').onclick = () => setM(-5); $('wmP').onclick = () => setM(5);
   $('wrbody').querySelectorAll('.wr-row').forEach(b => { b.onclick = () => go(+b.dataset.i); });
   const cur = $('wrbody').querySelector('.wr-row.cur');
