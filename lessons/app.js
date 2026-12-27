@@ -262,12 +262,24 @@ let openSubj = null;
 // remembered for this visit, so coming back from a lesson lands in the same subject's list
 const setSubj = v => { openSubj = v; try { v === null ? sessionStorage.removeItem('kais-open-subj') : sessionStorage.setItem('kais-open-subj', v); } catch (e) {} };
 function sorted() {
-  return LIST.slice().sort((a, b) => subjRank(a.subject) - subjRank(b.subject) || byName(subjName(a.subject), subjName(b.subject)) || (a.order || 0) - (b.order || 0) || byName(a.title, b.title));
+  return LIST.slice().sort((a, b) => subjRank(a.subject) - subjRank(b.subject) || byName(subjName(a.subject), subjName(b.subject)) || byName(a.group || '', b.group || '') || (a.order || 0) - (b.order || 0) || byName(a.title, b.title));
 }
 function lessonRows(items) {
   const rows = document.createElement('div'); rows.className = 'rows';
   items.forEach(m => rows.appendChild(lessonRow(m)));
   return rows;
+}
+// a subject's lessons may sit in a named section inside it (lesson field «group», e.g. «إضافي»):
+// lessons with no section come first, then each section under its own heading, each numbered on its own
+function subjBody(sec, items) {
+  const plain = items.filter(m => !m.group), named = [];
+  for (const m of items) if (m.group) { let g = named.find(x => x.name === m.group); if (!g) named.push(g = { name: m.group, items: [] }); g.items.push(m); }
+  if (plain.length) sec.appendChild(lessonRows(plain));
+  for (const g of named) {
+    const h = document.createElement('h3'); h.className = 'subsec';
+    h.innerHTML = '<bdi>' + esc(g.name) + '</bdi><small>' + nLessons(g.items.length) + '</small>';
+    sec.appendChild(h); sec.appendChild(lessonRows(g.items));
+  }
 }
 function subjTile(subject, items) {
   const done = items.filter(m => { const p = progressOf(m); return p.total && p.done === p.total; }).length;
@@ -296,7 +308,7 @@ function renderHome() {
   if (!all.length) { L.innerHTML = '<div class="empty">لا توجد شروح بعد. أضف شرحًا من «إضافة شرح أو تحديثه» في الأسفل.</div>'; return; }
   if (q) {
     // searching looks through every subject at once
-    const shown = groups.map(g => ({ subject: g.subject, items: g.items.filter(m => (m.title + ' ' + m.subject + ' ' + subjName(m.subject)).toLowerCase().includes(q)) })).filter(g => g.items.length);
+    const shown = groups.map(g => ({ subject: g.subject, items: g.items.filter(m => (m.title + ' ' + m.subject + ' ' + subjName(m.subject) + ' ' + (m.group || '')).toLowerCase().includes(q)) })).filter(g => g.items.length);
     if (!shown.length) { L.innerHTML = '<div class="empty">لا شيء يطابق البحث.</div>'; return; }
     for (const g of shown) {
       const sec = document.createElement('section'); sec.className = 'subj';
@@ -313,7 +325,7 @@ function renderHome() {
     const g = cur;
     const sec = document.createElement('section'); sec.className = 'subj';
     sec.innerHTML = '<div class="subj-top"><button type="button" class="link" id="subjBack">→ كل المواد</button></div><h2><small>' + nLessons(g.items.length) + '</small>' + subjHTML(g.subject) + '</h2>';
-    sec.appendChild(lessonRows(g.items)); L.appendChild(sec);
+    subjBody(sec, g.items); L.appendChild(sec);
     sec.querySelector('#subjBack').addEventListener('click', () => history.back());
   }
   requestAnimationFrame(() => requestAnimationFrame(() => L.querySelectorAll('.ring .pr').forEach(c => { c.style.strokeDashoffset = c.dataset.to; })));
