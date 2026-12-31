@@ -2,10 +2,12 @@
 // Time from midnight to 4:59 AM still counts for the day before (same as the Notion daily table).
 export const DAY_START_HOUR = 5;
 const pad = n => String(n).padStart(2, '0');
-// One-off, asked on 21 Dec 2026: the day of 20 Dec ends at 7:00 AM on 21 Dec instead of 5:00 AM (that day only).
-// From 7:00 AM on 21 Dec the usual 5:00 AM start is back; after that moment these lines change nothing.
-const LATE = { from: new Date(2026, 11, 21, DAY_START_HOUR).getTime(), to: new Date(2026, 11, 21, 7).getTime() };
-const isLate = t => t >= LATE.from && t < LATE.to;
+// One-off late day ends, each asked for that day only: the day ends at 7:00 AM instead of 5:00 AM.
+// 21 Dec 2026: the day of 20 Dec ends at 7:00 AM on 21 Dec. 31 Dec 2026: the day of 30 Dec ends at 7:00 AM on 31 Dec.
+// Each change covers only its own morning; after it the usual 5:00 AM start is back.
+const LATE = [[2026, 11, 21], [2026, 11, 31]].map(([y, m, d]) => ({ from: new Date(y, m, d, DAY_START_HOUR).getTime(), to: new Date(y, m, d, 7).getTime() }));
+const lateAt = t => LATE.find(x => t >= x.from && t < x.to);
+const isLate = t => !!lateAt(t);
 // the moment moved back by 5 hours, so its calendar date is the app's day
 export const appDate = (d = new Date()) => new Date(d.getTime() - (isLate(d.getTime()) ? 7 : DAY_START_HOUR) * 3600 * 1000);
 // 'YYYY-MM-DD' of a date as it is (use on dates already moved by appDate)
@@ -14,7 +16,7 @@ export const ymd = d => d.getFullYear() + '-' + pad(d.getMonth() + 1) + '-' + pa
 export const dayKey = (d = new Date()) => ymd(appDate(d));
 // milliseconds until the next 5:00 AM, when the app's day ends
 export function msLeftInDay(now = new Date()) {
-  const t = now.getTime(); if (t >= LATE.from - 24 * 3600 * 1000 && t < LATE.to) return LATE.to - t;   // the day that ends at 7 AM
+  const t = now.getTime(), L = LATE.find(x => t >= x.from - 24 * 3600 * 1000 && t < x.to); if (L) return L.to - t;   // a day that ends at 7 AM
   const end = new Date(now); end.setHours(DAY_START_HOUR, 0, 0, 0);
   if (end <= now) end.setDate(end.getDate() + 1);
   return end - now;
