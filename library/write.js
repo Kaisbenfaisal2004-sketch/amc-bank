@@ -71,8 +71,9 @@ export function setWriteData(d, why) {
 }
 
 /* ---------- timer: counts down from the set minutes, once a day, over all the topics written that day ---------- */
-// counts real time: with the screen off or the app in the background it keeps counting, until you pause it or leave writing
-const T = { on: false, last: Date.now(), rang: '' };
+// counts real time: with the screen off or the app in the background it keeps counting, until you pause it or leave writing.
+// It stops by itself when the day's minutes are done; extra time counts only after «تابع» is pressed (extra = true)
+const T = { on: false, last: Date.now(), extra: false };
 // each day (from 5 AM to 5 AM) has its own first topic, kept for the whole day: the next one not yet worked on after
 // the previous day's first topic (so extra topics picked from the list don't make the days jump ahead)
 const nextDay = () => {
@@ -93,10 +94,16 @@ const todayTopics = () => Object.keys(D.drafts).map(Number).filter(i => DAYS[i] 
 function tick() {
   const now = Date.now(), from = T.last; T.last = now;
   if (view == null || $('write').hidden || !T.on || now <= from) return;
+  // without «تابع», counting ends exactly where the day's minutes run out, even if that was while the screen was off
+  const room = T.extra ? Infinity : D.mins * 60 - (allDays(D.days, D.others)[dayKey(new Date(from))] || 0);
+  const to = Math.min(now, from + Math.max(0, room) * 1000);
   let dt = 0;
-  for (const [k, s] of spans(from, now)) { D.days[k] = (D.days[k] || 0) + s; dt += s; }
-  D.used[view] = (D.used[view] || 0) + dt; D.usedAt[view] = now; keepRun('write', now, { view }); save();
-  if (left() <= 0 && T.rang !== dayKey()) { T.rang = dayKey(); H.chime(); H.toast('انتهت ' + D.mins + ' دقيقة. أكمل جملتك الأخيرة، ثم أوقف المؤقت.'); save(true); }
+  for (const [k, s] of spans(from, to)) { D.days[k] = (D.days[k] || 0) + s; dt += s; }
+  if (dt) { D.used[view] = (D.used[view] || 0) + dt; D.usedAt[view] = now; }
+  if (to < now) {
+    T.on = false; endRun('write'); save(true);
+    H.chime(); H.toast('انتهت ' + D.mins + ' دقيقة وتوقف المؤقت. اضغط «تابع» إن أردت أن تكمل.');
+  } else { keepRun('write', now, { view, extra: T.extra }); save(); }
   updateTimer();
 }
 setInterval(tick, 1000);
@@ -166,7 +173,7 @@ function updateTimer() {
 }
 function toggle() {
   if (T.on) { tick(); T.on = false; endRun('write'); }
-  else { if (left() <= 0) T.rang = dayKey(); T.on = true; keepRun('write', Date.now(), { view }); }
+  else { T.extra = left() <= 0; T.on = true; keepRun('write', Date.now(), { view, extra: T.extra }); }
   T.last = Date.now(); save(true); updateTimer();
 }
 // the topics written today, to move between them; the timer keeps running
@@ -238,13 +245,12 @@ function resumeRun() {
   const run = readRun('write'); if (!run) return;
   if (!DAYS[run.view]) { endRun('write'); return; }
   if ($('write').hidden || view !== run.view) open(run.view);
-  if (left() <= 0) T.rang = dayKey();        // its end was already announced before the app was closed
-  T.on = true; T.last = run.at; tick(); updateTimer();
+  T.extra = !!run.extra; T.on = true; T.last = run.at; tick(); updateTimer();
 }
 
 /* ---------- one day ---------- */
 function renderDay(i) {
-  if (T.on) { tick(); keepRun('write', Date.now(), { view: i }); }     // changing topic does not stop the timer
+  if (T.on) { tick(); if (T.on) keepRun('write', Date.now(), { view: i, extra: T.extra }); }     // changing topic does not stop the timer
   view = i; listing = false; const d = DAYS[i], done = !!D.done[i];
   $('wrHead').textContent = 'الموضوع ' + d.n;
   const ty = TYPE[d.ty];
