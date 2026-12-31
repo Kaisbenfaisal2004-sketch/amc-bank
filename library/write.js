@@ -40,6 +40,17 @@ if (!D.minsAt) D.minsAt = D.mins === 20 ? 0 : 1;
 // days = seconds written on this device; others = the same for every other device, from the account
 D.days = D.days || {}; D.others = D.others || {};
 D.dev = D.dev || Math.random().toString(36).slice(2, 10);
+// time counted by mistake, taken off once on the device that counted it: [device, day, seconds, topic]
+// 30 Dec 2026: the timer was left running on topic 22 from 02:03 to 16:11 with nothing written
+const FIX = [['bmy2lc77', '2026-12-30', 40262.02, '22']];
+D.fixed = D.fixed || {};
+for (const [dev, k, s, i] of FIX) {
+  if (D.dev !== dev || D.fixed[dev + k]) continue;
+  D.days[k] = Math.max(0, (D.days[k] || 0) - s);
+  if (D.used[i]) { D.used[i] = Math.max(0, D.used[i] - s); D.usedAt[i] = Date.now(); }
+  D.fixed[dev + k] = Date.now();
+  try { localStorage.setItem(LS, JSON.stringify(D)); } catch (e) {}
+}
 let saveT = 0, changed = () => {};
 const save = now => { changed(); const w = () => { try { localStorage.setItem(LS, JSON.stringify(D)); } catch (e) {} }; clearTimeout(saveT); if (now) w(); else saveT = setTimeout(w, 600); };
 
