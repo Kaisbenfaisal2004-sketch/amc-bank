@@ -1,5 +1,5 @@
-// مكتبة قيس — reading app. Local-first: everything is kept on the device (localStorage + Firestore's
-// on-device cache) and synced to the owner's Firebase account whenever the internet is available.
+// مكتبة قيس — reading app. Local-first: progress is kept on the device (localStorage), the novels and lessons in
+// Cache Storage (kept.js), and progress is synced to the owner's Firebase account whenever the internet is available.
 import { createStore } from './store.js';
 import { initSpeak, setSpeakData } from './speak.js';
 import { drawGoal } from './goalcard.js';
@@ -26,12 +26,18 @@ S.prefs = Object.assign(blank().prefs, S.prefs || {}); S.ui = S.ui || { open: nu
 function bigText(src) { if (src && src.big) return; S.prefs.big = 1; if (S.prefs.fs < 26) { S.prefs.fs = 26; S.prefsAt = Date.now(); } }
 bigText(S.prefs);
 let localT = 0;
+// the device's storage box (localStorage) is small in Safari; if it is full, the old list of novels with its covers
+// (now kept in Cache Storage instead) is taken out so progress can always be saved
+function lsPut(k, str) {
+  try { localStorage.setItem(k, str); return true; } catch (e) {}
+  try { localStorage.removeItem(LS_LIB); localStorage.setItem(k, str); return true; } catch (e) { return false; }
+}
 function saveLocal(now = false) {
-  const w = () => { try { localStorage.setItem(LS_STATE, JSON.stringify(S)); } catch (e) {} };
+  const w = () => { lsPut(LS_STATE, JSON.stringify(S)); };
   clearTimeout(localT); if (now) w(); else localT = setTimeout(w, 800);
 }
 const lsGet = (k, d) => { try { return JSON.parse(localStorage.getItem(k)) || d; } catch (e) { return d; } };
-const lsSet = (k, v) => { try { localStorage.setItem(k, JSON.stringify(v)); } catch (e) {} };
+const lsSet = (k, v) => { lsPut(k, JSON.stringify(v)); };
 function bookState(id) { return S.books[id] || (S.books[id] = { ch: 0, blk: 0, pct: 0, secs: 0, started: dayKey(), last: 0, finished: false }); }
 
 /* ---------- account + sync ---------- */
@@ -67,6 +73,11 @@ async function push() {
   finally { writing = false; if (again) { again = false; push(); } }
 }
 function schedulePush(ms = 2500) { clearTimeout(pushT); pushT = setTimeout(push, ms); }
+const stable = v => Array.isArray(v) ? '[' + v.map(stable).join(',') + ']'
+  : v && typeof v === 'object' ? '{' + Object.keys(v).sort().map(k => JSON.stringify(k) + ':' + stable(v[k])).join(',') + '}'
+  : JSON.stringify(v === undefined ? null : v);
+// true when this device holds progress the account's copy does not have yet
+function aheadOf(r) { const { ui, ...rest } = S; return stable(JSON.parse(JSON.stringify(rest))) !== stable(r || {}); }
 
 async function start() {
   renderHome();
@@ -92,7 +103,12 @@ function watchState() {
   store.watchState((data, meta) => {
     if (meta.error) { stateErr = true; setSync('local'); return; }
     if (data) { merge(data); saveLocal(); renderHome(); }
-    if (!meta.fromCache) { setSync(meta.pending ? 'wait' : 'on'); if (!firstServer) { firstServer = true; push(); } }
+    if (!meta.fromCache) {
+      setSync(meta.pending ? 'wait' : 'on');
+      if (!firstServer) { firstServer = true; push(); }
+      // the account's copy is behind this device (e.g. an older copy arrived late): send this device's copy again
+      else if (!meta.pending && aheadOf(data)) schedulePush(3000);
+    }
   });
 }
 // speaking questions, writing topics and grammar lessons: the copy kept on this device shows at once (also with no internet),
@@ -147,14 +163,22 @@ $('sOut').addEventListener('click', async () => { flushSync(); await push(); try
 
 /* ---------- library ---------- */
 let LIB = null; const BOOKS = {};
+// the list of novels (with their covers) is kept in Cache Storage (kept.js); it was in localStorage before,
+// where it grew too big for Safari's small box and crowded out the progress
+async function keepList(books) {
+  if (user && await putKept('list', 1, books)) { try { localStorage.removeItem(LS_LIB); } catch (e) {} }
+  else lsSet(LS_LIB, books);
+}
 async function refreshLibrary() {
-  const cachedList = lsGet(LS_LIB, null);
-  if (cachedList && !LIB) { LIB = cachedList; renderHome(); }
+  if (!LIB) {
+    const cachedList = (await getKept('list', null)) || lsGet(LS_LIB, null);
+    if (Array.isArray(cachedList) && cachedList.length && !LIB) { LIB = cachedList; renderHome(); }
+  }
   try {
     const list = await store.listBooks();
     const books = list.filter(m => m.id.charAt(0) !== '_').map(({ cover, ...m }) => Object.assign(m, { cover }));
-    // an empty list read from the device (nothing kept there) never replaces the novels already known
-    if (books.length || !LIB) { LIB = books; lsSet(LS_LIB, LIB); }
+    // an empty list never replaces the novels already known
+    if (books.length || !LIB) { LIB = books; await keepList(LIB); }
   } catch (e) {
     const deniedErr = e && /permission-denied/.test(e.code || '');
     if (!LIB) {
@@ -172,8 +196,8 @@ async function refreshLibrary() {
 let prefetching = false, prefetchTry = 0, prefetchT = 0, keptBooks = 0;
 async function fetchBook(meta) {
   const ver = lsGet(LS_VER, {}), cached = ver[meta.id] === meta.version;
-  const parts = await store.loadParts(meta, cached);
-  const images = await store.loadImages(meta, cached).catch(() => ({}));
+  const parts = await store.loadParts(meta);
+  const images = await store.loadImages(meta).catch(() => ({}));
   if (!cached && navigator.onLine) { ver[meta.id] = meta.version; lsSet(LS_VER, ver); }
   // only a complete copy (every picture there) is kept
   if (user && (meta.images || []).every(n => images[n])) await putKept('book/' + meta.id, meta.version, { parts, images });

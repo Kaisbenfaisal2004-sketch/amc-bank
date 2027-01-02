@@ -1,5 +1,5 @@
-// A ready copy of everything in the library (each novel with its pictures, the speaking questions, the writing topics
-// and the grammar lessons), kept on this device in the browser's Cache Storage, never on any server.
+// A ready copy of everything in the library (the list of novels with their covers, each novel with its pictures, the
+// speaking questions, the writing topics and the grammar lessons), kept on this device in the browser's Cache Storage, never on any server.
 // The app opens from this copy at once and without internet; Firebase is only asked when something changed.
 // Emptied on sign-out.
 const NAME = 'kais-library-kept';

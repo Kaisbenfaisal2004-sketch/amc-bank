@@ -1,6 +1,6 @@
-// Offline copy of the reading app itself (the books are kept by Firebase on the device, not here).
+// Offline copy of the reading app itself (the novels, speaking, writing and grammar are kept by kept.js, not here).
 // Answers from the stored copy straight away, and refreshes it in the background when online.
-const CACHE = 'library-v37';
+const CACHE = 'library-v38';
 const SHELL = [
   './', 'index.html', 'app.css', 'app.js', 'store.js', 'kept.js', 'speak.js', 'write.js', 'grammar.js', 'progress.js', 'goalcard.js', 'day.js', 'run.js', '../config.js', '../vendor/firebase.js', 'manifest.webmanifest',
   'icons/icon-192.png', 'icons/icon-512.png', 'icons/apple-touch-icon.png',
