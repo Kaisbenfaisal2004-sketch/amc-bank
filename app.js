@@ -1,5 +1,5 @@
 import { createSync } from './sync.js';
-import { getBank, hasBank, putBank, pruneBanks, clearBanks } from './banks.js';
+import { getBank, putBank, pruneBanks, clearBanks } from './banks.js';
 
 const L = ['a', 'b', 'c', 'd', 'e'];
 const $ = id => document.getElementById(id);
@@ -192,21 +192,34 @@ function renderHome() {
 }
 $('chlist').addEventListener('click', e => { const b = e.target.closest('.row'); if (!b || b.disabled) return; openChapter(+b.dataset.c); });
 
-// the copy kept on this device first (banks.js); Firebase only when the subject changed or is not on the device yet
+// A copy is whole only when every chapter holds exactly the questions its header counts (a pilot needs chapter 1 only).
+// A cut connection or an old device copy can otherwise mix two versions of a subject, e.g. new chapter titles over old
+// chapters (Jan 2027: Paediatrics showed 365 of its 1,006 questions). Checked against the subject list, or the copy's own header.
+function whole(b, meta) {
+  const h = meta || b;
+  if (!b || !Array.isArray(b.chapters) || !h || !Array.isArray(h.chapters) || b.chapters.length !== h.chapters.length) return false;
+  let any = false;
+  for (let i = 0; i < h.chapters.length; i++) {
+    const qs = b.chapters[i] && b.chapters[i].questions;
+    if (!qs) { if (h.pilot) continue; return false; }
+    if (!Array.isArray(qs) || qs.length !== Number(h.chapters[i].count)) return false;
+    any = true;
+  }
+  return any;
+}
+// the copy kept on this device first (banks.js); Firebase only when the subject changed, is not on the device yet or is not whole
 async function loadBank(meta) {
   const kept = await getBank(meta.id, meta.version);
-  if (kept && kept.chapters.some(c => c.questions)) return kept;
+  if (whole(kept, meta)) return kept;
   try {
-    const have = store.get('qb:bankver:' + meta.id, null);
-    const b = await sync.loadBank(meta, have);
-    if (!b.chapters.some(c => c.questions)) throw new Error('empty');
-    store.set('qb:bankver:' + meta.id, meta.version);
+    const b = await sync.loadBank(meta);
+    if (!whole(b, meta)) throw new Error('incomplete');   // never kept, so the next start asks again
     await putBank(b);
     return b;
   } catch (e) {
-    // an older copy kept on this device is better than nothing (no internet, or the server is slow)
+    // an older whole copy kept on this device is better than nothing (no internet, or the server is slow)
     const old = await getBank(meta.id, null);
-    if (old && old.chapters.some(c => c.questions)) return old;
+    if (whole(old)) return old;
     throw e;
   }
 }
@@ -448,9 +461,9 @@ async function keepAll() {
   const list = BANKS.slice();
   let ready = 0;
   for (const m of list) {
-    if (await hasBank(m.id, m.version)) { ready++; continue; }
+    if (whole(await getBank(m.id, m.version), m)) { ready++; continue; }
     if (!navigator.onLine) continue;
-    try { await loadBank(m); if (await hasBank(m.id, m.version)) ready++; } catch (e) {}
+    try { await loadBank(m); if (whole(await getBank(m.id, m.version), m)) ready++; } catch (e) {}
     showKept(ready, list.length);
   }
   showKept(ready, list.length);
